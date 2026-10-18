@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:16-alpine
@@ -29,16 +27,22 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/bb_exl
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql://postgres:postgres@db:5432/bb_exl}
       SECRET_KEY: ${SECRET_KEY:-bb_exl_super_secure_jwt_secret_key_change_in_production}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@srilaxmigayatritraders.com}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-admin123}
-      CORS_ORIGINS: '["http://localhost:3000","http://localhost:80","http://localhost"]'
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:80","http://localhost","http://127.0.0.1:3000"]'
       COOKIE_SECURE: "false"
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
   frontend:
     build:
@@ -47,9 +51,11 @@ services:
     container_name: bb_exl_frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "3000:80"
 
 volumes:
   postgres_data:
+

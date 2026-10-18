@@ -21,21 +21,23 @@ Recreated with pixel-perfect visual fidelity directly from the five original SVG
 ## 📑 Table of Contents
 
 1. [Executive Overview](#-executive-overview)
-2. [UI Blueprint Fidelity & Screen Overview](#-ui-blueprint-fidelity--screen-overview)
-3. [Technology Stack](#-technology-stack)
-4. [Architecture & System Design](#-architecture--system-design)
-5. [Repository Structure](#-repository-structure)
-6. [Core Business Logic & Tax Engine](#-core-business-logic--tax-engine)
-7. [Getting Started & Local Development](#-getting-started--local-development)
-   - [Prerequisites](#prerequisites)
-   - [Option 1: Native / WSL Development (Recommended)](#option-1-native--wsl-development-recommended)
-   - [Option 2: Docker Compose (All Services Containerized)](#option-2-docker-compose-all-services-containerized)
-8. [Configuration & Environment Variables](#-configuration--environment-variables)
-9. [Google OAuth 2.0 Setup Guide](#-google-oauth-20-setup-guide)
-10. [Default Credentials](#-default-credentials)
-11. [API Endpoints Reference](#-api-endpoints-reference)
-12. [Automated Testing Suite](#-automated-testing-suite)
-13. [Key Highlights & Safeguards](#-key-highlights--safeguards)
+2. [Local Windows Desktop Deployment (1-Click Launch)](#-local-windows-desktop-deployment-1-click-launch)
+3. [UI Blueprint Fidelity & Screen Overview](#-ui-blueprint-fidelity--screen-overview)
+4. [Technology Stack](#-technology-stack)
+5. [Architecture & System Design](#-architecture--system-design)
+6. [Repository Structure](#-repository-structure)
+7. [Core Business Logic & Tax Engine](#-core-business-logic--tax-engine)
+8. [Getting Started & Local Development](#-getting-started--local-development)
+   - [Desktop Shortcut / Launcher (Recommended)](#desktop-shortcut--launcher-recommended)
+   - [Option 1: Native / WSL Development](#option-1-native--wsl-development)
+   - [Option 2: Docker Compose CLI](#option-2-docker-compose-cli)
+9. [Configuration & Environment Variables](#-configuration--environment-variables)
+10. [Google OAuth 2.0 Setup Guide](#-google-oauth-20-setup-guide)
+11. [Default Credentials](#-default-credentials)
+12. [API Endpoints Reference](#-api-endpoints-reference)
+13. [Automated Testing Suite](#-automated-testing-suite)
+14. [Troubleshooting & Diagnostics](#-troubleshooting--diagnostics)
+15. [Key Highlights & Safeguards](#-key-highlights--safeguards)
 
 ---
 
@@ -49,6 +51,73 @@ Recreated with pixel-perfect visual fidelity directly from the five original SVG
 - **Immutable Historical Records**: Line item snapshots protect issued invoices from changes even if catalog master rates change later.
 - **Print & PDF Generation**: Generates pixel-perfect A4 printable invoices with Indian Rupee words conversion (*"INR Seven Thousand Six Hundred Ninety Rupees and Zero Paise Only"*), GST breakdowns, and bank remittance instructions.
 - **Excel Data Hub**: Import customer ledgers with pre-commit validation preview and export customer, product, and invoice records to custom-styled `.xlsx` workbooks.
+
+---
+
+## 🖥️ Local Windows Desktop Deployment (1-Click Launch)
+
+BB_EXL can be launched locally on Windows as a standalone desktop application with a single click—just like the legacy desktop ERP—without manually opening multiple terminal windows or managing background processes.
+
+### 🚀 Quick Start (1-Click Launch)
+
+1. **Double-click `launch.bat`** in the project directory, or double-click the **`BB_EXL Desktop`** shortcut on your Windows Desktop.
+2. The launcher automatically:
+   - Verifies **Docker Desktop** and the Docker Compose engine (auto-starts Docker Desktop if closed).
+   - Validates `.env` without exposing passwords or secrets.
+   - Starts **PostgreSQL 16**, the **FastAPI backend**, and the **Nginx/React frontend**.
+   - Polls `/api/health` and HTTP 200 endpoints with live visual status until all 3 tiers are 100% healthy.
+   - Automatically opens BB_EXL in a dedicated **Microsoft Edge Application Window** (borderless desktop window, with no browser URL bar or extraneous controls).
+3. **Closing the Application**: Simply close the application window (or press `Ctrl+C` in the launcher console). The launcher intercepts the window close event and cleanly stops the container services (`docker compose stop`), preserving all PostgreSQL database records in the persistent named volume (`bb_excel_postgres_data`).
+
+---
+
+### 📌 Creating the Desktop Shortcut
+
+To generate a 1-click Windows Desktop shortcut icon on your desktop:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\create_desktop_shortcut.ps1
+```
+
+This creates `BB_EXL Desktop.lnk` directly on your Windows Desktop pointing to `launch.bat`.
+
+---
+
+### 🛠️ Launcher Components
+
+| File | Purpose | Key Capabilities |
+|---|---|---|
+| [`launch.bat`](launch.bat) | Batch Wrapper | Double-clickable from Windows Explorer without opening a shell first. Bypasses execution policies safely. |
+| [`launch.ps1`](launch.ps1) | PowerShell Controller | Full lifecycle automation: auto-launches Docker Desktop if stopped, polls health endpoints, handles timeouts, launches Edge App Mode, and performs safe cleanup. |
+| [`desktop_launcher.py`](desktop_launcher.py) | Python Desktop Shell | Standalone Python desktop launcher using `pywebview` (native Edge WebView2) or Edge App Mode. Packaging-ready for PyInstaller (`BB_EXL.exe`). |
+| [`create_desktop_shortcut.ps1`](create_desktop_shortcut.ps1) | Shortcut Generator | Creates a styled desktop shortcut on the user's active desktop. |
+
+---
+
+### 🕹️ Launcher Command Reference
+
+You can run the launcher with various flags for customized control:
+
+```powershell
+# 1. Normal desktop launch (Edge App Mode / WebView2)
+.\launch.bat
+
+# 2. Check health and container status
+.\launch.bat -Status
+
+# 3. Cleanly stop running services (preserves database records)
+.\launch.bat -Stop
+
+# 4. Start services in headless background mode (no window)
+powershell -ExecutionPolicy Bypass -File .\launch.ps1 -NoWindow
+
+# 5. Launch using embedded Edge WebView2
+powershell -ExecutionPolicy Bypass -File .\launch.ps1 -Mode webview
+
+# 6. Python desktop launcher equivalent
+python desktop_launcher.py --status
+python desktop_launcher.py --stop
+```
 
 ---
 
@@ -504,6 +573,53 @@ python -m pytest tests/ -v
 6. `test_invoice_creation_flow`: Sequential number allocation, GST computation, and payment recording.
 7. `test_pdf_generation`: ReportLab / xhtml2pdf generation and Indian Rupee words conversion.
 8. `test_excel_export_import`: Batch export generation and customer import preview validation.
+
+---
+
+## 🔧 Troubleshooting & Diagnostics
+
+### 1. Docker Desktop Engine Not Running
+If you receive an error stating `Docker daemon is unreachable`:
+- Open **Docker Desktop** from your Windows Start Menu.
+- Wait until the whale icon in the Windows taskbar tray shows "Engine running".
+- Re-run `launch.bat` (the launcher will also attempt to auto-launch Docker Desktop).
+
+### 2. Identifying Port Conflicts
+BB_EXL uses three standard local ports:
+- **`3000`**: Frontend Web UI (Nginx reverse proxy)
+- **`8000`**: FastAPI REST API Backend
+- **`5432`**: PostgreSQL 16 Database
+
+If another service (such as a local Node or Python process) is using one of these ports, identify it in PowerShell:
+```powershell
+Get-NetTCPConnection -LocalPort 3000, 8000, 5432 -ErrorAction SilentlyContinue | Select-Object LocalPort, State, OwningProcess
+```
+To terminate a conflicting process:
+```powershell
+Stop-Process -Id <PID> -Force
+```
+
+### 3. Inspecting Live Container Logs
+If a service fails readiness checks or behaves unexpectedly:
+```powershell
+# View logs from all services in real time
+docker compose logs -f
+
+# View recent backend logs
+docker compose logs backend --tail=50
+
+# View recent database logs
+docker compose logs db --tail=50
+```
+
+### 4. Database Persistence & Backup
+- PostgreSQL records are stored safely in Docker named volume `bb_excel_postgres_data`.
+- Normal application shutdown (`launch.bat -Stop` or closing the app window) leaves all data intact.
+- **CRITICAL**: Never run `docker compose down -v`. The `-v` flag deletes persistent volumes!
+- To create a full database backup `.sql` dump:
+  ```powershell
+  docker exec bb_exl_postgres pg_dump -U postgres bb_exl > bb_exl_backup.sql
+  ```
 
 ---
 

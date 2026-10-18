@@ -37,5 +37,6 @@ Thumbs.db
 
 # Misc
 *.log
+.env
 .env.local
 .env.*.local
