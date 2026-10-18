@@ -477,13 +477,20 @@ export const InvoicesPage: React.FC = () => {
 
       {/* Invoice Details Modal */}
       {viewInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-6 shadow-2xl border border-[#EEF0F4] max-h-[90vh] overflow-y-auto modal-animate-enter">
-            <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-3 sm:p-6 flex justify-center items-start sm:items-center"
+          onClick={() => setViewInvoice(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[24px] max-w-3xl w-full shadow-2xl border border-[#EEF0F4] flex flex-col max-h-[92vh] my-auto overflow-hidden modal-animate-enter"
+          >
+            {/* Pinned Header */}
+            <div className="flex items-center justify-between p-5 sm:p-6 pb-4 border-b border-[#EEF0F4] flex-shrink-0 bg-white">
               <div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 className="text-[18px] font-bold text-[#111827]">
-                    Tax Invoice: {viewInvoice.invoice_number}
+                    Invoice: {viewInvoice.invoice_number}
                   </h2>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EAF1FF] text-[#2F66F6]">
                     {viewInvoice.status}
@@ -509,158 +516,162 @@ export const InvoicesPage: React.FC = () => {
               </div>
               <button
                 onClick={() => setViewInvoice(null)}
-                className="w-8 h-8 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280] cursor-pointer"
+                className="w-8 h-8 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280] cursor-pointer flex-shrink-0 ml-2"
+                title="Close modal"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* BILL TO / BUYER DETAILS Card */}
-            <div className="mt-4 border border-[#E2E8F0] rounded-[16px] bg-[#F8FAFC] overflow-hidden shadow-xs">
-              <div className="bg-[#F1F5F9] px-4 py-2 border-b border-[#E2E8F0] text-[10.5px] font-bold uppercase tracking-wider text-[#475569]">
-                BILL TO / BUYER DETAILS
+            {/* Scrollable Modal Content */}
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4 min-h-0">
+              {/* BILL TO / BUYER DETAILS Card */}
+              <div className="border border-[#E2E8F0] rounded-[16px] bg-[#F8FAFC] overflow-hidden shadow-xs">
+                <div className="bg-[#F1F5F9] px-4 py-2 border-b border-[#E2E8F0] text-[10.5px] font-bold uppercase tracking-wider text-[#475569]">
+                  BILL TO / BUYER DETAILS
+                </div>
+                <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-y-3 gap-x-6 text-[12.5px]">
+                  <div className="flex items-baseline justify-between md:justify-start gap-2">
+                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Shop Name:</span>
+                    <span className="font-bold text-[#0F172A] text-[13.5px]">{viewInvoice.customer_name_snapshot}</span>
+                  </div>
+                  <div className="flex items-baseline justify-between md:justify-start gap-2">
+                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">State:</span>
+                    <span className="font-semibold text-[#0F172A]">Telangana (Code: 36)</span>
+                  </div>
+                  <div className="flex items-baseline justify-between md:justify-start gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-[#F1F5F9]">
+                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Area / Location:</span>
+                    <span className="font-semibold text-[#0F172A]">{viewInvoice.customer_area_snapshot || 'Hyderabad'}</span>
+                  </div>
+                  <div className="flex items-baseline justify-between md:justify-start gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-[#F1F5F9]">
+                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Payment Mode:</span>
+                    <span className="font-semibold text-[#0F172A]">Cash / Credit (Wholesale)</span>
+                  </div>
+                </div>
               </div>
-              <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-y-3 gap-x-6 text-[12.5px]">
-                <div className="flex items-baseline justify-between md:justify-start gap-2">
-                  <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Shop Name:</span>
-                  <span className="font-bold text-[#0F172A] text-[13.5px]">{viewInvoice.customer_name_snapshot}</span>
-                </div>
-                <div className="flex items-baseline justify-between md:justify-start gap-2">
-                  <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">State:</span>
-                  <span className="font-semibold text-[#0F172A]">Telangana (Code: 36)</span>
-                </div>
-                <div className="flex items-baseline justify-between md:justify-start gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-[#F1F5F9]">
-                  <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Area / Location:</span>
-                  <span className="font-semibold text-[#0F172A]">{viewInvoice.customer_area_snapshot || 'Hyderabad'}</span>
-                </div>
-                <div className="flex items-baseline justify-between md:justify-start gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-[#F1F5F9]">
-                  <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Payment Mode:</span>
-                  <span className="font-semibold text-[#0F172A]">Cash / Credit (Wholesale)</span>
-                </div>
-              </div>
-            </div>
 
-            {/* Line Items Table */}
-            <div className="mt-4">
-              {isDetailsLoading ? (
-                <div className="py-8 text-center text-[12px] text-[#6B7280]">
-                  Loading invoice line items…
-                </div>
-              ) : (
-                <div className="border border-[#E2E8F0] rounded-[16px] overflow-hidden shadow-xs">
-                  <table className="w-full text-left text-[12.5px]">
-                    <thead className="bg-[#F8FAFC] text-[10px] uppercase font-bold text-[#475569] border-b border-[#CBD5E1]">
-                      <tr>
-                        <th className="py-3 px-3.5 text-center w-14">S.No.</th>
-                        <th className="py-3 px-4">Description of Goods</th>
-                        <th className="py-3 px-3 text-center w-20">Qty</th>
-                        <th className="py-3 px-4 text-right w-36">Unit Price (₹)</th>
-                        <th className="py-3 px-4 text-right w-36">Amount (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F1F5F9]">
-                      {fullInvoiceData?.items && fullInvoiceData.items.length > 0 ? (
-                        fullInvoiceData.items.map((it: any, idx: number) => {
-                          const qty = Number(it.quantity || 0)
-                          const unitPrice = Number(it.unit_price || 0)
-                          const lineAmt = qty * unitPrice
+              {/* Line Items Table */}
+              <div>
+                {isDetailsLoading ? (
+                  <div className="py-8 text-center text-[12px] text-[#6B7280]">
+                    Loading invoice line items…
+                  </div>
+                ) : (
+                  <div className="border border-[#E2E8F0] rounded-[16px] overflow-hidden shadow-xs">
+                    <table className="w-full text-left text-[12.5px]">
+                      <thead className="bg-[#F8FAFC] text-[10px] uppercase font-bold text-[#475569] border-b border-[#CBD5E1]">
+                        <tr>
+                          <th className="py-3 px-3.5 text-center w-14">S.No.</th>
+                          <th className="py-3 px-4">Description of Goods</th>
+                          <th className="py-3 px-3 text-center w-20">Qty</th>
+                          <th className="py-3 px-4 text-right w-36">Unit Price (₹)</th>
+                          <th className="py-3 px-4 text-right w-36">Amount (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F5F9]">
+                        {fullInvoiceData?.items && fullInvoiceData.items.length > 0 ? (
+                          fullInvoiceData.items.map((it: any, idx: number) => {
+                            const qty = Number(it.quantity || 0)
+                            const unitPrice = Number(it.unit_price || 0)
+                            const lineAmt = qty * unitPrice
+                            return (
+                              <tr key={it.id || idx} className="hover:bg-[#F8FAFC]/70 transition-colors">
+                                <td className="py-3 px-3.5 text-center text-[#64748B] font-medium">{idx + 1}</td>
+                                <td className="py-3 px-4 font-semibold text-[#0F172A]">
+                                  {it.product_name_snapshot}
+                                </td>
+                                <td className="py-3 px-3 text-center text-[#334155] font-medium">
+                                  {qty}
+                                </td>
+                                <td className="py-3 px-4 text-right text-[#334155] font-mono">
+                                  {formatCurrency(unitPrice)}
+                                </td>
+                                <td className="py-3 px-4 text-right font-bold text-[#0F172A] font-mono">
+                                  {formatCurrency(lineAmt)}
+                                </td>
+                              </tr>
+                            )
+                          })
+                        ) : (
+                          <tr>
+                            <td colSpan={5} className="py-6 text-center text-[#64748B] text-[12px]">
+                              {viewInvoice.items_count} items recorded
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot>
+                        {(() => {
+                          const items = fullInvoiceData?.items || []
+                          const totalQty = items.reduce((acc: number, it: any) => acc + Number(it.quantity || 0), 0)
                           return (
-                            <tr key={it.id || idx} className="hover:bg-[#F8FAFC]/70 transition-colors">
-                              <td className="py-3 px-3.5 text-center text-[#64748B] font-medium">{idx + 1}</td>
-                              <td className="py-3 px-4 font-semibold text-[#0F172A]">
-                                {it.product_name_snapshot}
+                            <tr className="bg-[#F8FAFC] border-t-2 border-[#CBD5E1] text-[12px] font-bold text-[#0F172A]">
+                              <td colSpan={2} className="py-3 px-4 text-left">
+                                Total Items: {items.length || viewInvoice.items_count}
                               </td>
-                              <td className="py-3 px-3 text-center text-[#334155] font-medium">
-                                {qty}
+                              <td className="py-3 px-3 text-center font-bold">
+                                {totalQty > 0 ? totalQty : ''}
                               </td>
-                              <td className="py-3 px-4 text-right text-[#334155] font-mono">
-                                {formatCurrency(unitPrice)}
+                              <td className="py-3 px-4 text-right text-[#475569] font-semibold">
+                                Current Order Total:
                               </td>
-                              <td className="py-3 px-4 text-right font-bold text-[#0F172A] font-mono">
-                                {formatCurrency(lineAmt)}
+                              <td className="py-3 px-4 text-right font-extrabold text-[#0F172A] font-mono">
+                                {formatCurrency(viewInvoice.grand_total)}
                               </td>
                             </tr>
                           )
-                        })
-                      ) : (
-                        <tr>
-                          <td colSpan={5} className="py-6 text-center text-[#64748B] text-[12px]">
-                            {viewInvoice.items_count} items recorded
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                    <tfoot>
-                      {(() => {
-                        const items = fullInvoiceData?.items || []
-                        const totalQty = items.reduce((acc: number, it: any) => acc + Number(it.quantity || 0), 0)
-                        return (
-                          <tr className="bg-[#F8FAFC] border-t-2 border-[#CBD5E1] text-[12px] font-bold text-[#0F172A]">
-                            <td colSpan={2} className="py-3 px-4 text-left">
-                              Total Items: {items.length || viewInvoice.items_count}
-                            </td>
-                            <td className="py-3 px-3 text-center font-bold">
-                              {totalQty > 0 ? totalQty : ''}
-                            </td>
-                            <td className="py-3 px-4 text-right text-[#475569] font-semibold">
-                              Current Order Total:
-                            </td>
-                            <td className="py-3 px-4 text-right font-extrabold text-[#0F172A] font-mono">
-                              {formatCurrency(viewInvoice.grand_total)}
-                            </td>
-                          </tr>
-                        )
-                      })()}
-                    </tfoot>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Section: Amount in Words + Grand Total */}
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4">
-              {/* Left Column (7 cols): Amount Chargeable in Words */}
-              <div className="md:col-span-7 border border-[#DDD6FE] bg-[#FAF5FF] rounded-[16px] p-4 flex flex-col justify-center shadow-xs">
-                <span className="text-[10px] font-bold text-[#7C3AED] uppercase tracking-wider block mb-1">
-                  AMOUNT CHARGEABLE (IN WORDS):
-                </span>
-                <span className="text-[13px] font-bold text-[#1E1B4B] leading-snug">
-                  {amountToWordsINR(viewInvoice.grand_total)}
-                </span>
+                        })()}
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
               </div>
 
-              {/* Right Column (5 cols): Order Total & Grand Total */}
-              <div className="md:col-span-5 border border-[#E2E8F0] bg-white rounded-[16px] overflow-hidden shadow-xs flex flex-col justify-between">
-                <div className="p-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex justify-between items-center text-[12px]">
-                  <span className="text-[#475569] font-medium">Current Order Total:</span>
-                  <span className="font-bold text-[#0F172A] font-mono">
-                    {formatCurrency(viewInvoice.grand_total)}
+              {/* Bottom Section: Amount in Words + Grand Total */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                {/* Left Column (7 cols): Amount Chargeable in Words */}
+                <div className="md:col-span-7 border border-[#DDD6FE] bg-[#FAF5FF] rounded-[16px] p-4 flex flex-col justify-center shadow-xs">
+                  <span className="text-[10px] font-bold text-[#7C3AED] uppercase tracking-wider block mb-1">
+                    AMOUNT CHARGEABLE (IN WORDS):
+                  </span>
+                  <span className="text-[13px] font-bold text-[#1E1B4B] leading-snug">
+                    {amountToWordsINR(viewInvoice.grand_total)}
                   </span>
                 </div>
-                <div className="p-3.5 bg-[#0F172A] text-white flex justify-between items-center">
-                  <span className="text-[11px] font-extrabold text-[#CBD5E1] tracking-wider uppercase">
-                    GRAND TOTAL:
-                  </span>
-                  <span className="text-[20px] font-extrabold text-white font-mono">
-                    {formatCurrency(viewInvoice.grand_total)}
-                  </span>
+
+                {/* Right Column (5 cols): Order Total & Grand Total */}
+                <div className="md:col-span-5 border border-[#E2E8F0] bg-white rounded-[16px] overflow-hidden shadow-xs flex flex-col justify-between">
+                  <div className="p-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex justify-between items-center text-[12px]">
+                    <span className="text-[#475569] font-medium">Current Order Total:</span>
+                    <span className="font-bold text-[#0F172A] font-mono">
+                      {formatCurrency(viewInvoice.grand_total)}
+                    </span>
+                  </div>
+                  <div className="p-3.5 bg-[#0F172A] text-white flex justify-between items-center">
+                    <span className="text-[11px] font-extrabold text-[#CBD5E1] tracking-wider uppercase">
+                      GRAND TOTAL:
+                    </span>
+                    <span className="text-[20px] font-extrabold text-white font-mono">
+                      {formatCurrency(viewInvoice.grand_total)}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Action buttons in Modal */}
-            <div className="mt-4 flex items-center justify-between pt-3 border-t border-[#EEF0F4]">
-              <div className="flex items-center gap-2">
+            {/* Pinned Footer with Action Buttons */}
+            <div className="p-4 sm:p-5 border-t border-[#EEF0F4] flex flex-wrap items-center justify-between gap-3 flex-shrink-0 bg-[#F8FAFC] rounded-b-[24px]">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   onClick={() => handleDownloadPdf(viewInvoice.id, viewInvoice.invoice_number)}
-                  className="px-4 py-2 rounded-full border border-[#EEF0F4] text-[#111827] hover:bg-[#F9FAFB] text-[12px] font-semibold flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-full border border-[#EEF0F4] bg-white text-[#111827] hover:bg-[#F9FAFB] text-[12px] font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer btn-press"
                 >
                   <Download className="w-3.5 h-3.5 text-[#2F66F6]" />
                   Download PDF
                 </button>
                 <button
                   onClick={() => handlePrint(viewInvoice.id)}
-                  className="px-4 py-2 rounded-full border border-[#EEF0F4] text-[#111827] hover:bg-[#F9FAFB] text-[12px] font-semibold flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-full border border-[#EEF0F4] bg-white text-[#111827] hover:bg-[#F9FAFB] text-[12px] font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer btn-press"
                 >
                   <Printer className="w-3.5 h-3.5 text-[#6B7280]" />
                   Print
@@ -672,7 +683,7 @@ export const InvoicesPage: React.FC = () => {
                       setViewInvoice(null)
                       navigate(`/invoices/edit/${id}`)
                     }}
-                    className="px-4 py-2 rounded-full border border-[#2F66F6]/30 bg-[#EAF1FF] text-[#2F66F6] hover:bg-blue-100 text-[12px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                    className="px-4 py-2 rounded-full border border-[#2F66F6]/30 bg-[#EAF1FF] text-[#2F66F6] hover:bg-blue-100 text-[12px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer btn-press"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                     Edit Invoice
@@ -686,7 +697,7 @@ export const InvoicesPage: React.FC = () => {
                       setPaymentModalInvoice(inv)
                       setPaymentAmount(inv.balance_due.toString())
                     }}
-                    className="px-4 py-2 rounded-full bg-[#EAF1FF] text-[#2F66F6] hover:bg-blue-100 text-[12px] font-semibold flex items-center gap-1.5"
+                    className="px-4 py-2 rounded-full bg-[#EAF1FF] text-[#2F66F6] hover:bg-blue-100 text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer btn-press"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
                     Record Payment
@@ -695,7 +706,7 @@ export const InvoicesPage: React.FC = () => {
               </div>
               <button
                 onClick={() => setViewInvoice(null)}
-                className="px-6 py-2 rounded-full bg-[#2F66F6] text-white text-[12px] font-semibold hover:bg-[#2554D4]"
+                className="px-6 py-2 rounded-full bg-[#2F66F6] text-white text-[12px] font-semibold hover:bg-[#2554D4] shadow-xs cursor-pointer btn-press ml-auto"
               >
                 Close
               </button>
@@ -706,15 +717,21 @@ export const InvoicesPage: React.FC = () => {
 
       {/* Record Payment Modal */}
       {paymentModalInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-md w-full p-6 shadow-2xl border border-[#EEF0F4] animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
+          onClick={() => setPaymentModalInvoice(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[24px] max-w-md w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto animate-in fade-in zoom-in-95 duration-150"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[#EEF0F4]">
               <h2 className="text-[16px] font-bold text-[#111827]">
                 Record Payment - {paymentModalInvoice.invoice_number}
               </h2>
               <button
                 onClick={() => setPaymentModalInvoice(null)}
-                className="w-7 h-7 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280]"
+                className="w-7 h-7 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -767,7 +784,7 @@ export const InvoicesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPaymentModalInvoice(null)}
-                className="px-4 py-2 rounded-full border border-[#EEF0F4] text-[13px] font-semibold text-[#111827] hover:bg-[#F9FAFB]"
+                className="px-4 py-2 rounded-full border border-[#EEF0F4] text-[13px] font-semibold text-[#111827] hover:bg-[#F9FAFB] cursor-pointer"
               >
                 Cancel
               </button>
@@ -781,7 +798,7 @@ export const InvoicesPage: React.FC = () => {
                     payment_mode: paymentMode,
                   })
                 }}
-                className="px-6 py-2 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4]"
+                className="px-6 py-2 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4] cursor-pointer"
               >
                 {paymentMutation.isPending ? 'Processing…' : 'Record Payment'}
               </button>

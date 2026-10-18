@@ -276,8 +276,14 @@ export const CustomersPage: React.FC = () => {
 
       {/* Customer Details Modal (History & Insights) */}
       {selectedCustomer && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-2xl w-full p-6 shadow-2xl border border-[#EEF0F4] max-h-[85vh] overflow-y-auto modal-animate-enter">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
+          onClick={() => setSelectedCustomer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[24px] max-w-2xl w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto max-h-[90vh] overflow-y-auto modal-animate-enter"
+          >
             <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-[#EAF1FF] text-[#2F66F6] flex items-center justify-center font-bold text-[16px]">
@@ -384,8 +390,14 @@ export const CustomersPage: React.FC = () => {
 
       {/* Add Customer Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl border border-[#EEF0F4] animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
+          onClick={() => setIsAddModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150"
+          >
             <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
               <h2 className="text-[18px] font-bold text-[#111827]">Add New Customer</h2>
               <button

@@ -543,8 +543,14 @@ export const DashboardPage: React.FC = () => {
 
       {/* Repeat Customer Details Modal */}
       {detailsModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl border border-[#EEF0F4] modal-animate-enter">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
+          onClick={() => setDetailsModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto max-h-[92vh] overflow-y-auto modal-animate-enter"
+          >
             <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-full bg-[#E6F6EC] text-[#16A34A] flex items-center justify-center font-bold font-mono">
@@ -623,8 +629,14 @@ export const DashboardPage: React.FC = () => {
 
       {/* Customize Widgets Modal */}
       {widgetModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-md w-full p-6 shadow-2xl border border-[#EEF0F4] modal-animate-enter">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
+          onClick={() => setWidgetModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[24px] max-w-md w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto max-h-[92vh] overflow-y-auto modal-animate-enter"
+          >
             <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
               <div>
                 <h2 className="text-[17px] font-bold text-[#111827]">Customize Dashboard</h2>

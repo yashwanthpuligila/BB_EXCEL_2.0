@@ -302,8 +302,18 @@ export const ProductsPage: React.FC = () => {
 
       {/* Add / Edit Product Modal */}
       {(isAddModalOpen || editingProduct) && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl border border-[#EEF0F4] modal-animate-enter">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
+          onClick={() => {
+            setIsAddModalOpen(false)
+            setEditingProduct(null)
+            resetForm()
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto max-h-[92vh] overflow-y-auto modal-animate-enter"
+          >
             <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
               <h2 className="text-[18px] font-bold text-[#111827]">
                 {editingProduct ? 'Edit Product' : 'Add New Catalog Item'}
@@ -314,7 +324,7 @@ export const ProductsPage: React.FC = () => {
                   setEditingProduct(null)
                   resetForm()
                 }}
-                className="w-8 h-8 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280]"
+                className="w-8 h-8 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
