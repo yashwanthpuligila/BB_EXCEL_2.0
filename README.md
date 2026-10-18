@@ -54,69 +54,91 @@ Recreated with pixel-perfect visual fidelity directly from the five original SVG
 
 ---
 
-## 🖥️ Local Windows Desktop Deployment (1-Click Launch)
+## 🖥️ Local Windows Desktop Deployment & Packaging
 
-BB_EXL can be launched locally on Windows as a standalone desktop application with a single click—just like the legacy desktop ERP—without manually opening multiple terminal windows or managing background processes.
+BB_EXL is fully packaged as a standalone Windows desktop application (`dist/BB_EXL/BB_EXL.exe`) that launches the complete multi-container ERP locally with a single click.
 
 ### 🚀 Quick Start (1-Click Launch)
 
-1. **Double-click `launch.bat`** in the project directory, or double-click the **`BB_EXL Desktop`** shortcut on your Windows Desktop.
+1. **Double-click `BB_EXL.exe`** in `dist\BB_EXL\`, or double-click the **`BB_EXL`** shortcut on your Windows Desktop (or double-click `launch.bat`).
 2. The launcher automatically:
-   - Verifies **Docker Desktop** and the Docker Compose engine (auto-starts Docker Desktop if closed).
-   - Validates `.env` without exposing passwords or secrets.
-   - Starts **PostgreSQL 16**, the **FastAPI backend**, and the **Nginx/React frontend**.
+   - Verifies **Docker Desktop** is running (auto-launches Docker Desktop if closed).
+   - Validates `.env` from `%LOCALAPPDATA%\BB_EXL\.env` without exposing secrets.
+   - Verifies port availability (`127.0.0.1:3000`, `127.0.0.1:8000`, `127.0.0.1:5432`).
+   - Starts **PostgreSQL 16**, the **FastAPI backend**, and the **Nginx/React frontend** under project `bb_excel`.
    - Polls `/api/health` and HTTP 200 endpoints with live visual status until all 3 tiers are 100% healthy.
    - Automatically opens BB_EXL in a dedicated **Microsoft Edge Application Window** (borderless desktop window, with no browser URL bar or extraneous controls).
-3. **Closing the Application**: Simply close the application window (or press `Ctrl+C` in the launcher console). The launcher intercepts the window close event and cleanly stops the container services (`docker compose stop`), preserving all PostgreSQL database records in the persistent named volume (`bb_excel_postgres_data`).
+3. **Closing the Application**: Simply close the application window. The launcher displays a confirmation dialog asking whether you want to stop background services to free memory or keep them running in the background for fast startup next time.
+4. **Data Persistence**: All invoices, customers, and catalog items remain permanently saved in the Docker named volume (`bb_excel_postgres_data`).
+
+---
+
+### 📦 Building the Executable from Source
+
+To compile the Windows executable and build the complete distributable release package:
+
+```powershell
+# Open PowerShell in the project directory
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -CreateZip
+```
+
+This automated pipeline:
+1. Validates native Windows and Python 3.11+.
+2. Configures a clean, dedicated build virtual environment (`.venv-build`).
+3. Installs pinned launcher dependencies from `requirements-launcher.txt`.
+4. Compiles `desktop_launcher.py` into:
+   - `dist/BB_EXL/BB_EXL.exe` (Windowed GUI application for desktop launch)
+   - `dist/BB_EXL/BB_EXL-cli.exe` (Console CLI application for terminal operations)
+5. Stages required support files (`docker-compose.yml`, `.env.example`, `launch.ps1`, `launch.bat`, `create_desktop_shortcut.ps1`, `backend/`, `frontend/`).
+6. Runs a security audit ensuring zero `.env` files, zero passwords, and zero development artifacts are bundled.
+7. Executes smoke tests (`--help` and `--status`).
+8. Generates the distribution archive: `dist/BB_EXL-1.0.0-Windows.zip`.
 
 ---
 
 ### 📌 Creating the Desktop Shortcut
 
-To generate a 1-click Windows Desktop shortcut icon on your desktop:
+To generate a 1-click Windows Desktop shortcut on your desktop:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\create_desktop_shortcut.ps1
 ```
 
-This creates `BB_EXL Desktop.lnk` directly on your Windows Desktop pointing to `launch.bat`.
+Options:
+- `-TargetPath <path>`: Explicitly specify target path (defaults to `dist\BB_EXL\BB_EXL.exe` if present, or `launch.bat`).
+- `-AllUsers`: Create shortcut on the Public / All Users desktop (requires Administrator privileges).
+
+> [!NOTE]
+> If you move the `dist\BB_EXL\` folder to another directory (e.g. `C:\ERP\BB_EXL\`), simply re-run `create_desktop_shortcut.ps1` from the new folder to update the shortcut.
 
 ---
 
-### 🛠️ Launcher Components
+### 🕹️ Launcher CLI Command Reference
 
-| File | Purpose | Key Capabilities |
-|---|---|---|
-| [`launch.bat`](launch.bat) | Batch Wrapper | Double-clickable from Windows Explorer without opening a shell first. Bypasses execution policies safely. |
-| [`launch.ps1`](launch.ps1) | PowerShell Controller | Full lifecycle automation: auto-launches Docker Desktop if stopped, polls health endpoints, handles timeouts, launches Edge App Mode, and performs safe cleanup. |
-| [`desktop_launcher.py`](desktop_launcher.py) | Python Desktop Shell | Standalone Python desktop launcher using `pywebview` (native Edge WebView2) or Edge App Mode. Packaging-ready for PyInstaller (`BB_EXL.exe`). |
-| [`create_desktop_shortcut.ps1`](create_desktop_shortcut.ps1) | Shortcut Generator | Creates a styled desktop shortcut on the user's active desktop. |
-
----
-
-### 🕹️ Launcher Command Reference
-
-You can run the launcher with various flags for customized control:
+Both `dist\BB_EXL\BB_EXL-cli.exe` and `launch.bat` support comprehensive command-line operations:
 
 ```powershell
-# 1. Normal desktop launch (Edge App Mode / WebView2)
-.\launch.bat
+# 1. Normal desktop launch (Edge App Mode)
+.\dist\BB_EXL\BB_EXL.exe
 
-# 2. Check health and container status
+# 2. Check health, container status, and database connectivity
+.\dist\BB_EXL\BB_EXL-cli.exe --status
+# Or via batch:
 .\launch.bat -Status
 
 # 3. Cleanly stop running services (preserves database records)
+.\dist\BB_EXL\BB_EXL-cli.exe --stop
+# Or via batch:
 .\launch.bat -Stop
 
 # 4. Start services in headless background mode (no window)
-powershell -ExecutionPolicy Bypass -File .\launch.ps1 -NoWindow
+.\dist\BB_EXL\BB_EXL-cli.exe --no-window
 
-# 5. Launch using embedded Edge WebView2
-powershell -ExecutionPolicy Bypass -File .\launch.ps1 -Mode webview
+# 5. Open application window only (connect to already running services)
+.\dist\BB_EXL\BB_EXL-cli.exe --window-only
 
-# 6. Python desktop launcher equivalent
-python desktop_launcher.py --status
-python desktop_launcher.py --stop
+# 6. View usage help
+.\dist\BB_EXL\BB_EXL-cli.exe --help
 ```
 
 ---
@@ -576,50 +598,90 @@ python -m pytest tests/ -v
 
 ---
 
-## 🔧 Troubleshooting & Diagnostics
+## 🔧 Troubleshooting & Operational Guide
 
 ### 1. Docker Desktop Engine Not Running
 If you receive an error stating `Docker daemon is unreachable`:
 - Open **Docker Desktop** from your Windows Start Menu.
-- Wait until the whale icon in the Windows taskbar tray shows "Engine running".
-- Re-run `launch.bat` (the launcher will also attempt to auto-launch Docker Desktop).
+- Wait until the whale icon in the Windows taskbar tray reports "Engine running".
+- Re-run `BB_EXL.exe` (the launcher also attempts to automatically start Docker Desktop if stopped).
 
-### 2. Identifying Port Conflicts
-BB_EXL uses three standard local ports:
+### 2. Resolving Port Conflicts Safely
+BB_EXL binds exclusively to `127.0.0.1` for local safety:
 - **`3000`**: Frontend Web UI (Nginx reverse proxy)
 - **`8000`**: FastAPI REST API Backend
 - **`5432`**: PostgreSQL 16 Database
 
-If another service (such as a local Node or Python process) is using one of these ports, identify it in PowerShell:
-```powershell
-Get-NetTCPConnection -LocalPort 3000, 8000, 5432 -ErrorAction SilentlyContinue | Select-Object LocalPort, State, OwningProcess
-```
-To terminate a conflicting process:
-```powershell
-Stop-Process -Id <PID> -Force
-```
+If another service (e.g. local PostgreSQL, WSL postgres, or another web dev server) is already using port 5432 or 8000:
+1. Identify the owning process:
+   ```powershell
+   netstat -ano | findstr :5432
+   ```
+2. **Safe Alternative (No process killing needed)**:
+   You can change the mapped host ports in `%LOCALAPPDATA%\BB_EXL\.env` without modifying Docker files:
+   ```ini
+   POSTGRES_PORT=5433
+   BACKEND_PORT=8001
+   FRONTEND_PORT=3001
+   ```
+   Containers communicate internally on their Docker network, so changing published host ports does not disrupt ERP communication.
 
-### 3. Inspecting Live Container Logs
-If a service fails readiness checks or behaves unexpectedly:
-```powershell
-# View logs from all services in real time
-docker compose logs -f
-
-# View recent backend logs
-docker compose logs backend --tail=50
-
-# View recent database logs
-docker compose logs db --tail=50
-```
-
-### 4. Database Persistence & Backup
-- PostgreSQL records are stored safely in Docker named volume `bb_excel_postgres_data`.
-- Normal application shutdown (`launch.bat -Stop` or closing the app window) leaves all data intact.
-- **CRITICAL**: Never run `docker compose down -v`. The `-v` flag deletes persistent volumes!
-- To create a full database backup `.sql` dump:
+### 3. Inspecting Diagnostics and Logs
+- **Persistent Launcher Logs**: `%LOCALAPPDATA%\BB_EXL\logs\launcher.log`
+- **Live Container Logs**:
   ```powershell
-  docker exec bb_exl_postgres pg_dump -U postgres bb_exl > bb_exl_backup.sql
+  # Check status across all services
+  .\dist\BB_EXL\BB_EXL-cli.exe --status
+
+  # View recent backend logs
+  docker compose -p bb_excel logs backend --tail=50
+
+  # View recent database logs
+  docker compose -p bb_excel logs db --tail=50
   ```
+
+### 4. Database Persistence, Backup & Restore
+
+#### Persistence Guarantee
+All customer accounts, catalog master items, invoices, and settings are stored in the Docker named volume:
+`bb_excel_postgres_data`
+- The project name is pinned to `bb_excel`. Moving the `dist\BB_EXL\` folder to another directory preserves connection to the same database volume.
+- **CRITICAL SAFETY RULE**: Never run `docker compose down -v`. The `-v` flag deletes named volumes!
+- Stopping the app (`BB_EXL.exe --stop` or closing the window) leaves the database volume 100% intact.
+
+#### Creating a Backup (.sql)
+Run the following command in PowerShell:
+```powershell
+docker exec -t bb_exl_postgres pg_dump -U postgres bb_exl > backup.sql
+```
+
+#### Restoring from a Backup
+To restore data into the running PostgreSQL database without deleting the volume:
+```powershell
+# Restore schema and data safely
+docker exec -i bb_exl_postgres psql -U postgres -d bb_exl < backup.sql
+```
+
+---
+
+### 💻 Clean-Machine Deployment Requirements
+
+To deploy the distributable package `dist/BB_EXL-1.0.0-Windows.zip` onto another Windows laptop:
+
+1. **System Requirements**:
+   - Windows 10 (Build 19041+) or Windows 11 64-bit.
+   - Hardware virtualization enabled in BIOS.
+   - 4 GB RAM minimum (8 GB recommended).
+   - 10 GB free disk space.
+2. **Prerequisites**:
+   - **Docker Desktop for Windows** (with WSL2 backend enabled).
+   - **Microsoft Edge** (pre-installed on Windows 10/11) or any default browser.
+3. **Installation Steps**:
+   - Extract `BB_EXL-1.0.0-Windows.zip` to your desired folder (e.g. `C:\ERP\BB_EXL\`).
+   - Run `create_desktop_shortcut.ps1` to place a 1-click shortcut on your desktop.
+   - Double-click `BB_EXL.exe`.
+   - On first run, configuration is automatically initialized in `%LOCALAPPDATA%\BB_EXL\.env` with a secure random secret key.
+   - Log in with the administrator account (`admin@srilaxmigayatritraders.com`).
 
 ---
 

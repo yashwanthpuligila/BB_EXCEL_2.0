@@ -1,6 +1,6 @@
 # ==============================================================================
 # BB_EXL — Sri Laxmi Gayatri Traders
-# Windows Desktop Application Launcher (PowerShell)
+# Windows Desktop Application Launcher (PowerShell Orchestration)
 # ==============================================================================
 
 [CmdletBinding()]
@@ -16,21 +16,62 @@ param (
     [switch]$NoWindow,
 
     [Parameter(Mandatory=$false)]
+    [switch]$WindowOnly,
+
+    [Parameter(Mandatory=$false)]
     [switch]$Stop,
 
     [Parameter(Mandatory=$false)]
-    [switch]$Status
+    [switch]$Status,
+
+    [Parameter(Mandatory=$false)]
+    [switch]$Help
 )
+
+$ErrorActionPreference = 'Continue'
+
+# Display Help
+if ($Help) {
+    Write-Host ""
+    Write-Host "BB_EXL — Sri Laxmi Gayatri Traders Desktop ERP Launcher" -ForegroundColor Cyan
+    Write-Host "Usage: .\launch.bat [options] or .\launch.ps1 [options]" -ForegroundColor White
+    Write-Host ""
+    Write-Host "Options:" -ForegroundColor Yellow
+    Write-Host "  -Status           Report database, backend, and frontend health status"
+    Write-Host "  -Stop             Cleanly stop ERP services (preserves database data)"
+    Write-Host "  -NoWindow         Start containers in background without opening Edge"
+    Write-Host "  -WindowOnly       Open Edge application window without managing Docker"
+    Write-Host "  -Mode <mode>      Window mode: auto, edge, webview, browser (default: auto)"
+    Write-Host "  -Timeout <sec>    Service health polling timeout in seconds (default: 60)"
+    Write-Host "  -Help             Show this usage documentation"
+    Write-Host ""
+    exit 0
+}
 
 # Resolve project root reliably regardless of current working directory
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $ScriptDir
 
+# Pinned Compose Project Name to guarantee volume persistence
+$ComposeProject = "bb_excel"
+
 # Constants
 $FrontendUrl = "http://localhost:3000"
 $BackendHealthUrl = "http://localhost:8000/api/health"
-$EnvFile = Join-Path $ScriptDir ".env"
+
+# Resolve Environment file location (%LOCALAPPDATA%\BB_EXL\.env preferred)
+$UserAppData = Join-Path $env:LOCALAPPDATA "BB_EXL"
+$UserEnvFile = Join-Path $UserAppData ".env"
+$AppEnvFile = Join-Path $ScriptDir ".env"
 $EnvExample = Join-Path $ScriptDir ".env.example"
+
+if (Test-Path $UserEnvFile) {
+    $ActiveEnvFile = $UserEnvFile
+} elseif (Test-Path $AppEnvFile) {
+    $ActiveEnvFile = $AppEnvFile
+} else {
+    $ActiveEnvFile = $UserEnvFile
+}
 
 # Console Formatting
 function Write-Header {
@@ -68,9 +109,9 @@ Write-Header
 # 1. Stop Command
 # ------------------------------------------------------------------------------
 if ($Stop) {
-    Write-Info "Stopping BB_EXL services cleanly..."
-    docker compose stop
-    Write-Ok "All services stopped. PostgreSQL data volume preserved."
+    Write-Info "Stopping BB_EXL services cleanly (Project: $ComposeProject)..."
+    docker compose -p $ComposeProject stop
+    Write-Ok "All services stopped safely. PostgreSQL data volume (bb_excel_postgres_data) preserved."
     exit 0
 }
 
@@ -79,34 +120,75 @@ if ($Stop) {
 # ------------------------------------------------------------------------------
 if ($Status) {
     Write-Info "Checking BB_EXL container and health status..."
-    docker compose ps
+    docker compose -p $ComposeProject ps
     try {
         $health = Invoke-RestMethod -Uri $BackendHealthUrl -TimeoutSec 3 -ErrorAction Stop
         Write-Ok "Backend Health: $($health.status) | Database: $($health.database)"
     } catch {
         Write-Warn "Backend is not responding at $BackendHealthUrl"
     }
+    try {
+        $fReq = [System.Net.WebRequest]::Create($FrontendUrl)
+        $fReq.Timeout = 2000
+        $fResp = $fReq.GetResponse()
+        if ($fResp.StatusCode -eq 200) {
+            Write-Ok "Frontend Nginx: Healthy (http://localhost:3000)"
+        }
+        $fResp.Close()
+    } catch {
+        Write-Warn "Frontend is not responding at $FrontendUrl"
+    }
     exit 0
 }
 
 # ------------------------------------------------------------------------------
-# 3. Environment Validation
+# 3. Window Only Mode
 # ------------------------------------------------------------------------------
-if (-not (Test-Path $EnvFile)) {
-    if (Test-Path $EnvExample) {
-        Write-Warn ".env file not found. Generating default .env from .env.example template..."
-        Copy-Item $EnvExample $EnvFile
-        Write-Ok "Generated .env successfully."
+if ($WindowOnly) {
+    Write-Info "Window Only Mode requested. Launching desktop window..."
+    $edgePaths = @(
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        "${env:ProgramFiles}\Microsoft\Edge\Application\msedge.exe"
+    )
+    $edgeExe = $edgePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($edgeExe) {
+        $userDataDir = Join-Path $UserAppData "edge_profile"
+        if (-not (Test-Path $userDataDir)) { New-Item -ItemType Directory -Path $userDataDir -Force | Out-Null }
+        $edgeArgs = @(
+            "--app=$FrontendUrl",
+            "--user-data-dir=`"$userDataDir`"",
+            "--window-size=1400,900",
+            "--no-first-run",
+            "--no-default-browser-check"
+        )
+        Start-Process -FilePath $edgeExe -ArgumentList $edgeArgs
     } else {
-        Write-Fail "Missing both .env and .env.example files."
-        exit 1
+        Start-Process $FrontendUrl
     }
-} else {
-    Write-Ok "Configuration environment (.env) verified."
+    exit 0
 }
 
 # ------------------------------------------------------------------------------
-# 4. Docker & Compose Availability Check
+# 4. Environment Validation
+# ------------------------------------------------------------------------------
+if (-not (Test-Path $ActiveEnvFile)) {
+    if (Test-Path $EnvExample) {
+        Write-Warn ".env configuration not found. Initializing secure configuration from template..."
+        if (-not (Test-Path (Split-Path $ActiveEnvFile))) {
+            New-Item -ItemType Directory -Path (Split-Path $ActiveEnvFile) -Force | Out-Null
+        }
+        Copy-Item $EnvExample $ActiveEnvFile
+        Write-Ok "Generated local configuration successfully at: $ActiveEnvFile"
+    } else {
+        Write-Fail "Missing .env.example template."
+        exit 1
+    }
+} else {
+    Write-Ok "Configuration environment verified: $ActiveEnvFile"
+}
+
+# ------------------------------------------------------------------------------
+# 5. Docker & Compose Availability Check
 # ------------------------------------------------------------------------------
 $dockerCmd = Get-Command "docker" -ErrorAction SilentlyContinue
 if (-not $dockerCmd) {
@@ -125,7 +207,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Ok "Docker and Docker Compose detected."
 
 # ------------------------------------------------------------------------------
-# 5. Docker Daemon Check & Auto-Launch
+# 6. Docker Daemon Check & Auto-Launch
 # ------------------------------------------------------------------------------
 $dockerRunning = $false
 docker info 2>&1 | Out-Null
@@ -160,20 +242,22 @@ if (-not $dockerRunning) {
 Write-Ok "Docker daemon is running and responsive."
 
 # ------------------------------------------------------------------------------
-# 6. Start Services via Docker Compose
+# 7. Start Services via Docker Compose
 # ------------------------------------------------------------------------------
-Write-Info "Starting application containers (PostgreSQL, FastAPI, React/Nginx)..."
-docker compose up -d 2>&1 | Out-Null
+Write-Info "Starting application containers (Project: $ComposeProject)..."
+$composeFile = Join-Path $ScriptDir "docker-compose.yml"
+
+docker compose -p $ComposeProject -f $composeFile --env-file $ActiveEnvFile up -d 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
     Write-Fail "Failed to start containers with 'docker compose up -d'."
-    docker compose logs --tail=30
+    docker compose -p $ComposeProject logs --tail=30
     Read-Host "Press Enter to exit"
     exit 1
 }
 Write-Ok "Container startup initiated."
 
 # ------------------------------------------------------------------------------
-# 7. Polling Readiness
+# 8. Polling Readiness
 # ------------------------------------------------------------------------------
 Write-Info "Waiting for services to pass all health checks (timeout: ${Timeout}s)..."
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -214,7 +298,7 @@ Write-Host ""
 if (-not ($backendHealthy -and $frontendHealthy)) {
     Write-Fail "Health checks timed out after ${Timeout} seconds."
     Write-Info "Recent container logs:"
-    docker compose logs --tail=30
+    docker compose -p $ComposeProject logs --tail=30
     Read-Host "Press Enter to exit"
     exit 1
 }
@@ -224,9 +308,10 @@ Write-Ok "FastAPI Backend:       HEALTHY (http://localhost:8000)"
 Write-Ok "React Nginx Frontend:  READY (http://localhost:3000)"
 
 # ------------------------------------------------------------------------------
-# 8. Open Application Window & Wait
+# 9. Open Application Window & Wait
 # ------------------------------------------------------------------------------
 $appProcess = $null
+$shouldStopServices = $false
 
 try {
     if ($NoWindow) {
@@ -241,13 +326,9 @@ try {
     )
     $edgeExe = $edgePaths | Where-Object { Test-Path $_ } | Select-Object -First 1
 
-    if ($Mode -eq "webview") {
-        Write-Info "Opening embedded Edge WebView2 desktop window..."
-        python desktop_launcher.py --window-only
-    }
-    elseif ($edgeExe -and ($Mode -eq "auto" -or $Mode -eq "edge")) {
+    if ($edgeExe -and ($Mode -eq "auto" -or $Mode -eq "edge")) {
         Write-Ok "Opening BB_EXL in Microsoft Edge Desktop Application Window..."
-        $userDataDir = Join-Path $env:LOCALAPPDATA "BB_EXL\edge_profile"
+        $userDataDir = Join-Path $UserAppData "edge_profile"
         if (-not (Test-Path $userDataDir)) {
             New-Item -ItemType Directory -Path $userDataDir -Force | Out-Null
         }
@@ -260,9 +341,27 @@ try {
             "--no-default-browser-check"
         )
         $appProcess = Start-Process -FilePath $edgeExe -ArgumentList $edgeArgs -PassThru
-        Write-Info "Application active. Close the window or press Ctrl+C here to shut down."
+        Write-Info "Application active. Close the window or press Ctrl+C here to exit."
         $appProcess.WaitForExit()
         Write-Info "Application window closed."
+
+        # Ask user confirmation whether to stop services
+        try {
+            $wshell = New-Object -ComObject WScript.Shell
+            $ans = $wshell.Popup(
+                "The BB_EXL application window was closed.`n`nWould you like to stop the background ERP services now?`n`n• Click 'Yes' to stop containers and free system resources.`n• Click 'No' to keep services running in the background for fast startup.",
+                0,
+                "BB_EXL — Close ERP",
+                4 + 32  # MB_YESNO | MB_ICONQUESTION
+            )
+            if ($ans -eq 6) {
+                $shouldStopServices = $true
+            } else {
+                Write-Info "Services left running in background. Run '.\launch.bat -Stop' to stop later."
+            }
+        } catch {
+            $shouldStopServices = $true
+        }
     }
     else {
         Write-Warn "Edge executable not found. Opening in default web browser..."
@@ -272,9 +371,10 @@ try {
     }
 }
 finally {
-    # Clean shutdown of container services
-    Write-Host ""
-    Write-Info "Shutting down BB_EXL services cleanly..."
-    docker compose stop | Out-Null
-    Write-Ok "Services stopped cleanly. PostgreSQL data volume preserved intact."
+    if ($shouldStopServices) {
+        Write-Host ""
+        Write-Info "Shutting down BB_EXL services cleanly..."
+        docker compose -p $ComposeProject stop | Out-Null
+        Write-Ok "Services stopped cleanly. PostgreSQL data volume preserved intact."
+    }
 }
