@@ -305,8 +305,8 @@ export const CustomersPage: React.FC = () => {
                 <span className="font-semibold text-[#111827]">{selectedCustomer.business_name}</span>
               </div>
               <div>
-                <span className="text-[11px] text-[#9CA3AF] block">GSTIN</span>
-                <span className="font-semibold text-[#111827]">{selectedCustomer.gstin || 'Unregistered'}</span>
+                <span className="text-[11px] text-[#9CA3AF] block">Area / Location</span>
+                <span className="font-semibold text-[#111827]">{selectedCustomer.area || 'Wholesale'}</span>
               </div>
               <div>
                 <span className="text-[11px] text-[#9CA3AF] block">Phone Number</span>
@@ -440,32 +440,17 @@ export const CustomersPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                    GSTIN (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={newCustomer.gstin}
-                    onChange={(e) => setNewCustomer({ ...newCustomer, gstin: e.target.value.toUpperCase() })}
-                    placeholder="36ABCDE1234F1Z5"
-                    className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                    Email (Optional)
-                  </label>
-                  <input
-                    type="email"
-                    value={newCustomer.email}
-                    onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })}
-                    placeholder="customer@domain.com"
-                    className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                  />
-                </div>
+              <div>
+                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
+                  Email (Optional)
+                </label>
+                <input
+                  type="email"
+                  value={newCustomer.email}
+                  onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })}
+                  placeholder="customer@domain.com"
+                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
+                />
               </div>
 
               <div>

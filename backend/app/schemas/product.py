@@ -24,7 +24,7 @@ class ProductBase(BaseModel):
     description: str | None = None
     unit: str = "pcs"
     selling_price: Decimal
-    tax_rate: Decimal = Decimal("18.00")
+    tax_rate: Decimal = Decimal("0.00")
 
 class ProductCreate(ProductBase):
     pass

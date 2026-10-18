@@ -72,52 +72,33 @@ def calculate_invoice_totals(
     items_data: list[InvoiceItemCreate],
     extra_charges: Decimal = Decimal("0.00")
 ):
-    is_intra_state = (customer.state_code == business.state_code)
-    
     subtotal = Decimal("0.00")
     total_taxable = Decimal("0.00")
-    total_cgst = Decimal("0.00")
-    total_sgst = Decimal("0.00")
-    total_igst = Decimal("0.00")
-    
+
     processed_items = []
-    
+
     for item in items_data:
         qty = quantize_amount(item.quantity)
         price = quantize_amount(item.unit_price)
         disc = quantize_amount(item.discount)
-        
+
         gross = quantize_amount(qty * price)
         taxable = quantize_amount(gross - disc)
         if taxable < Decimal("0.00"):
             taxable = Decimal("0.00")
-            
-        tax_rate = quantize_amount(item.tax_rate)
-        
-        if is_intra_state:
-            half_rate = quantize_amount(tax_rate / Decimal("2.0"))
-            cgst_rate = half_rate
-            sgst_rate = half_rate
-            igst_rate = Decimal("0.00")
-            cgst_amount = quantize_amount(taxable * (cgst_rate / Decimal("100.0")))
-            sgst_amount = quantize_amount(taxable * (sgst_rate / Decimal("100.0")))
-            igst_amount = Decimal("0.00")
-        else:
-            cgst_rate = Decimal("0.00")
-            sgst_rate = Decimal("0.00")
-            igst_rate = tax_rate
-            cgst_amount = Decimal("0.00")
-            sgst_amount = Decimal("0.00")
-            igst_amount = quantize_amount(taxable * (igst_rate / Decimal("100.0")))
-            
-        line_total = quantize_amount(taxable + cgst_amount + sgst_amount + igst_amount)
-        
+
+        # Zero GST wholesale billing
+        cgst_rate = Decimal("0.00")
+        cgst_amount = Decimal("0.00")
+        sgst_rate = Decimal("0.00")
+        sgst_amount = Decimal("0.00")
+        igst_rate = Decimal("0.00")
+        igst_amount = Decimal("0.00")
+        line_total = taxable
+
         subtotal += gross
         total_taxable += taxable
-        total_cgst += cgst_amount
-        total_sgst += sgst_amount
-        total_igst += igst_amount
-        
+
         processed_items.append({
             "product_id": item.product_id,
             "product_name_snapshot": item.product_name,
@@ -134,18 +115,18 @@ def calculate_invoice_totals(
             "igst_amount": igst_amount,
             "line_total": line_total
         })
-        
+
     extra_charges = quantize_amount(extra_charges)
-    total_tax = quantize_amount(total_cgst + total_sgst + total_igst)
-    grand_total = quantize_amount(total_taxable + total_tax + extra_charges)
-    
+    total_tax = Decimal("0.00")
+    grand_total = quantize_amount(total_taxable + extra_charges)
+
     return {
         "subtotal": quantize_amount(subtotal),
         "taxable_value": quantize_amount(total_taxable),
-        "cgst_amount": quantize_amount(total_cgst),
-        "sgst_amount": quantize_amount(total_sgst),
-        "igst_amount": quantize_amount(total_igst),
-        "total_tax": total_tax,
+        "cgst_amount": Decimal("0.00"),
+        "sgst_amount": Decimal("0.00"),
+        "igst_amount": Decimal("0.00"),
+        "total_tax": Decimal("0.00"),
         "extra_charges": extra_charges,
         "grand_total": grand_total,
         "items": processed_items

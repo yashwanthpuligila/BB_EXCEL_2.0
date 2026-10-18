@@ -236,20 +236,7 @@ export const SettingsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  GSTIN
-                </label>
-                <input
-                  type="text"
-                  value={businessForm.gstin || ''}
-                  onChange={(e) =>
-                    setBusinessForm({ ...businessForm, gstin: e.target.value.toUpperCase() })
-                  }
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-4">
 
               <div>
                 <label className="text-[12px] font-semibold text-[#111827] block mb-1">
@@ -504,8 +491,7 @@ export const SettingsPage: React.FC = () => {
             </h3>
             <p className="text-[12px] text-[#6B7280] mb-4">
               Upload an Excel (.xlsx) file with columns: <strong>Customer Name</strong>,{' '}
-              <strong>Area</strong>, <strong>Business Name</strong>, <strong>Phone</strong>,{' '}
-              <strong>GSTIN</strong>.
+              <strong>Area</strong>, <strong>Business Name</strong>, <strong>Phone</strong>.
             </p>
 
             <div className="flex items-center gap-4">

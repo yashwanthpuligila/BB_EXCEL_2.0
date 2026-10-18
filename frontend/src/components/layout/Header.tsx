@@ -131,7 +131,7 @@ export const Header: React.FC<HeaderProps> = ({ onSearch }) => {
                       Invoices Ready
                     </div>
                     <div className="text-[11px] text-[#6B7280]">
-                      Full GST compliant billing and A4 PDF export available.
+                      Wholesale billing and A4 PDF export available.
                     </div>
                     <div className="text-[10px] text-[#9CA3AF] mt-1 flex items-center gap-1">
                       <Clock className="w-3 h-3" /> Today

@@ -232,7 +232,7 @@ export const DashboardPage: React.FC = () => {
                 <span className="w-2 h-2 rounded-full bg-[#2F66F6] animate-pulse"></span>
               </div>
               <span className="text-[11px] font-semibold text-[#6B7280] bg-[#F7F8FA] px-2.5 py-1 rounded-full border border-[#EEF0F4]">
-                GST Invoices Ledger
+                Invoices Ledger
               </span>
             </div>
 

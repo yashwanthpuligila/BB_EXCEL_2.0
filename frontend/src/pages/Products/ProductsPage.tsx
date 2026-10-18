@@ -29,7 +29,7 @@ export const ProductsPage: React.FC = () => {
     category_id: '',
     unit: 'pcs',
     selling_price: '',
-    tax_rate: '18.00',
+    tax_rate: '0.00',
     description: '',
   })
 
@@ -100,7 +100,7 @@ export const ProductsPage: React.FC = () => {
       category_id: '',
       unit: 'pcs',
       selling_price: '',
-      tax_rate: '18.00',
+      tax_rate: '0.00',
       description: '',
     })
   }
@@ -118,7 +118,7 @@ export const ProductsPage: React.FC = () => {
       category_id: productForm.category_id || undefined,
       unit: productForm.unit,
       selling_price: parseFloat(productForm.selling_price),
-      tax_rate: parseFloat(productForm.tax_rate),
+      tax_rate: 0.00,
       description: productForm.description,
     }
 
@@ -137,7 +137,7 @@ export const ProductsPage: React.FC = () => {
       category_id: p.category_id || '',
       unit: p.unit,
       selling_price: p.selling_price.toString(),
-      tax_rate: p.tax_rate.toString(),
+      tax_rate: '0.00',
       description: p.description || '',
     })
   }
@@ -229,7 +229,6 @@ export const ProductsPage: React.FC = () => {
                 <th className="py-3 px-3">Category</th>
                 <th className="py-3 px-3">Unit</th>
                 <th className="py-3 px-3 text-right">Selling Price</th>
-                <th className="py-3 px-3 text-right">GST Rate</th>
                 <th className="py-3 px-3 text-right">Total Sold</th>
                 <th className="py-3 px-4 text-center">Actions</th>
               </tr>
@@ -237,13 +236,13 @@ export const ProductsPage: React.FC = () => {
             <tbody className="divide-y divide-[#EEF0F4] text-[12px]">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-[#6B7280]">
+                  <td colSpan={7} className="py-12 text-center text-[#6B7280]">
                     Loading products…
                   </td>
                 </tr>
               ) : products.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-[#6B7280]">
+                  <td colSpan={7} className="py-12 text-center text-[#6B7280]">
                     No products found matching your search.
                   </td>
                 </tr>
@@ -268,7 +267,6 @@ export const ProductsPage: React.FC = () => {
                     <td className="py-3.5 px-3 text-right font-bold text-[#111827] font-mono">
                       {formatCurrency(p.selling_price)}
                     </td>
-                    <td className="py-3.5 px-3 text-right text-[#6B7280] font-mono">{p.tax_rate}%</td>
                     <td className="py-3.5 px-3 text-right text-[#16A34A] font-semibold font-mono">
                       {Number(p.sold_count).toFixed(0)} sold
                     </td>
@@ -370,7 +368,7 @@ export const ProductsPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[12px] font-semibold text-[#111827] block mb-1">
                     Unit
@@ -394,19 +392,6 @@ export const ProductsPage: React.FC = () => {
                     value={productForm.selling_price}
                     onChange={(e) => setProductForm({ ...productForm, selling_price: e.target.value })}
                     placeholder="0.00"
-                    className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                  />
-                </div>
-                <div>
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                    GST Tax (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={productForm.tax_rate}
-                    onChange={(e) => setProductForm({ ...productForm, tax_rate: e.target.value })}
-                    placeholder="18.00"
                     className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
                   />
                 </div>

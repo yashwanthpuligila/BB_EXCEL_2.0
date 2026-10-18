@@ -115,7 +115,7 @@ def test_product_crud():
         "name": f"Heavy Brass Valve {ts}",
         "unit": "PCS",
         "selling_price": 450.00,
-        "tax_rate": 18.00,
+        "tax_rate": 0.00,
         "description": "Solid brass valve with chrome plating"
     }
     create_res = client.post("/api/products", json=new_prod, cookies=cookies)
@@ -241,7 +241,7 @@ def test_invoice_edit_and_recalculation():
                 "quantity": 1,
                 "unit_price": 100.00,
                 "discount": 0.00,
-                "tax_rate": 18.00
+                "tax_rate": 0.00
             }
         ]
     }
@@ -250,8 +250,8 @@ def test_invoice_edit_and_recalculation():
     created_inv = create_res.json()
     inv_id = created_inv["id"]
 
-    # Grand total should be 100 + 18 (tax) + 20 (extra) = 138.00
-    assert abs(float(created_inv["grand_total"]) - 138.00) < 0.01
+    # Grand total should be 100 (subtotal) + 20 (extra) = 120.00
+    assert abs(float(created_inv["grand_total"]) - 120.00) < 0.01
 
     # 2. Edit the invoice: change quantity to 5, unit_price to 200, extra charges to 50
     update_payload = {
@@ -264,7 +264,7 @@ def test_invoice_edit_and_recalculation():
                 "quantity": 5,
                 "unit_price": 200.00,
                 "discount": 0.00,
-                "tax_rate": 18.00
+                "tax_rate": 0.00
             }
         ]
     }
@@ -272,12 +272,12 @@ def test_invoice_edit_and_recalculation():
     assert update_res.status_code == 200
     updated_inv = update_res.json()
 
-    # New totals: Subtotal = 1000, Taxable = 1000, Tax = 180, Extra = 50, Grand Total = 1230.00
+    # New totals: Subtotal = 1000, Taxable = 1000, Tax = 0, Extra = 50, Grand Total = 1050.00
     assert abs(float(updated_inv["taxable_value"]) - 1000.00) < 0.01
-    assert abs(float(updated_inv["total_tax"]) - 180.00) < 0.01
+    assert abs(float(updated_inv["total_tax"]) - 0.00) < 0.01
     assert abs(float(updated_inv["extra_charges"]) - 50.00) < 0.01
-    assert abs(float(updated_inv["grand_total"]) - 1230.00) < 0.01
-    assert abs(float(updated_inv["balance_due"]) - 1230.00) < 0.01
+    assert abs(float(updated_inv["grand_total"]) - 1050.00) < 0.01
+    assert abs(float(updated_inv["balance_due"]) - 1050.00) < 0.01
     assert updated_inv["extra_charges_description"] == "Updated Express Freight"
 
     # 3. Cancel the invoice and verify editing is rejected

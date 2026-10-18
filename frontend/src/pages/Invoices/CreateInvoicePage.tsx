@@ -413,7 +413,7 @@ export const CreateInvoicePage: React.FC = () => {
           <p className="text-[12px] text-[#6B7280] mt-0.5 ml-11">
             {isEditMode
               ? `Modify products, quantities, prices, extra charges or customer details`
-              : `Generate a professional A4 tax invoice`}
+              : `Generate a professional wholesale invoice`}
           </p>
         </div>
 

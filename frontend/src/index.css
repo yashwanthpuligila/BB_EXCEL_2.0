@@ -152,7 +152,7 @@ body {
   background: #9CA3AF;
 }
 
-/* Print styling for GST tax invoices */
+/* Print styling for wholesale invoices */
 @media print {
   body {
     background-color: #fff !important;

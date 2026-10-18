@@ -94,7 +94,7 @@ def seed_initial_database(db: Session):
             category_id=categories[cat_name].id,
             unit=unit,
             selling_price=Decimal(price),
-            tax_rate=Decimal(tax)
+            tax_rate=Decimal("0.00")
         )
         db.add(p)
         created_products[name] = p
@@ -235,16 +235,14 @@ def seed_initial_database(db: Session):
             prod = created_products.get(p_name)
             p_id = prod.id if prod else None
             sku = prod.sku if prod else "SKU-GEN"
-            tax_rate = Decimal("18.00")
+            tax_rate = Decimal("0.00")
 
             t_val = (qty * u_price).quantize(Decimal("0.01"))
-            c_amt = (t_val * Decimal("0.09")).quantize(Decimal("0.01"))
-            s_amt = (t_val * Decimal("0.09")).quantize(Decimal("0.01"))
-            l_tot = t_val + c_amt + s_amt
+            c_amt = Decimal("0.00")
+            s_amt = Decimal("0.00")
+            l_tot = t_val
 
             taxable += t_val
-            cgst_sum += c_amt
-            sgst_sum += s_amt
             subtotal += (qty * u_price)
 
             item = InvoiceItem(
@@ -256,10 +254,10 @@ def seed_initial_database(db: Session):
                 unit_price=u_price,
                 discount=Decimal("0.00"),
                 taxable_value=t_val,
-                cgst_rate=Decimal("9.00"),
-                cgst_amount=c_amt,
-                sgst_rate=Decimal("9.00"),
-                sgst_amount=s_amt,
+                cgst_rate=Decimal("0.00"),
+                cgst_amount=Decimal("0.00"),
+                sgst_rate=Decimal("0.00"),
+                sgst_amount=Decimal("0.00"),
                 igst_rate=Decimal("0.00"),
                 igst_amount=Decimal("0.00"),
                 line_total=l_tot
@@ -268,10 +266,10 @@ def seed_initial_database(db: Session):
 
         inv.subtotal = subtotal.quantize(Decimal("0.01"))
         inv.taxable_value = taxable.quantize(Decimal("0.01"))
-        inv.cgst_amount = cgst_sum.quantize(Decimal("0.01"))
-        inv.sgst_amount = sgst_sum.quantize(Decimal("0.01"))
-        inv.total_tax = (cgst_sum + sgst_sum).quantize(Decimal("0.01"))
-        inv.grand_total = inv_data["total"]
+        inv.cgst_amount = Decimal("0.00")
+        inv.sgst_amount = Decimal("0.00")
+        inv.total_tax = Decimal("0.00")
+        inv.grand_total = subtotal.quantize(Decimal("0.01"))
         inv.amount_paid = Decimal("0.00")
         inv.balance_due = inv_data["total"]
 
