@@ -91,3 +91,8 @@ def get_lock_file() -> Path:
 def get_edge_profile_dir() -> Path:
     """Get the dedicated Microsoft Edge browser profile directory."""
     return get_local_appdata_dir() / "edge_profile"
+
+def get_startup_log_file() -> Path:
+    """Get the persistent startup timing log file path."""
+    return get_local_appdata_dir() / "logs" / "startup.log"
+

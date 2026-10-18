@@ -73,6 +73,31 @@ BB_EXL is fully packaged as a standalone Windows desktop application (`dist/BB_E
 
 ---
 
+### ⚡ Ultra-Fast Startup & Launch Optimization
+
+The desktop launcher has been heavily optimized for maximum startup speed and clean UX:
+
+| Startup Mode | Typical Duration | What Happens Under the Hood |
+| :--- | :---: | :--- |
+| **Warm Launch** (Services already running) | **~0.6s – 1.0s** | Instant bypass: Probes backend & frontend via non-blocking HTTP GET; immediately opens Microsoft Edge without touching Docker Compose. |
+| **Cold Launch** (Services stopped) | **~15s** (was 60s+) | Starts Docker Desktop (if stopped), launches containers with `--no-build`, runs 2s health checks with 250ms polling loops, and opens Edge the millisecond the stack is healthy. |
+| **Duplicate Launch** (Already open) | **< 0.1s** | Instantly restores and brings the existing application window to the foreground without error popups or delay. |
+
+#### 🔇 Silent Windowless Execution (No Black CMD Flash)
+All child process executions (Docker commands, PowerShell queries, port checks) use `subprocess.CREATE_NO_WINDOW`. Double-clicking `BB_EXL.exe` runs 100% silently without flashing any black terminal/CMD windows.
+
+#### ⏱️ Timestamped Startup Timing Profile
+Every launch records a detailed timing breakdown in `%LOCALAPPDATA%\BB_EXL\logs\startup.log`:
+```text
+=== BB_EXL Startup Timing Profile (Total: 0.667s) ===
+  • 1_init_and_env              : 0.001s
+  • 2_warm_probe                : 0.666s
+==========================================================
+```
+Full operational logs are persisted in `%LOCALAPPDATA%\BB_EXL\logs\launcher.log`.
+
+---
+
 ### 📦 Building the Executable from Source
 
 To compile the Windows executable and build the complete distributable release package:

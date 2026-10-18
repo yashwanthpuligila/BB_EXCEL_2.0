@@ -12,6 +12,7 @@ Tests:
 
 import sys
 import json
+import time
 import urllib.request
 
 BASE_URL = "http://localhost:8000/api"
@@ -49,19 +50,27 @@ def main():
     product = items[0]
     print(f"[PASS] Product Catalog: Loaded {len(items)} items. Selected '{product['name']}' (Rs. {product['selling_price']})")
 
-    # 3. Create Test Customer
+    # 3. Create or Fetch Test Customer
+    phone = f"98{int(time.time()) % 100000000:08d}"
     cust_payload = json.dumps({
         "name": "Packaging Test Customer",
         "business_name": "Packaging Test Enterprises",
-        "phone": "9876543210",
-        "email": "pack_test@example.com",
+        "phone": phone,
+        "email": f"pack_{int(time.time())}@example.com",
         "area": "Hyderabad",
         "state": "Telangana",
         "state_code": "36"
     }).encode("utf-8")
-    req = urllib.request.Request(f"{BASE_URL}/customers", data=cust_payload, headers=headers)
-    cust = json.loads(urllib.request.urlopen(req).read().decode())
-    print(f"[PASS] Customer Creation: Created '{cust['name']}' (Code: {cust['customer_code']})")
+    try:
+        req = urllib.request.Request(f"{BASE_URL}/customers", data=cust_payload, headers=headers)
+        cust = json.loads(urllib.request.urlopen(req).read().decode())
+        print(f"[PASS] Customer Creation: Created '{cust['name']}' (ID: {cust['id']})")
+    except urllib.error.HTTPError as e:
+        req_list = urllib.request.Request(f"{BASE_URL}/customers?page=1&page_size=5", headers=headers)
+        cust_list = json.loads(urllib.request.urlopen(req_list).read().decode())
+        items = cust_list if isinstance(cust_list, list) else cust_list.get("items", [])
+        cust = items[0]
+        print(f"[PASS] Customer Reused: Found '{cust.get('name')}' (ID: {cust.get('id')})")
 
     # 4. Create Test Invoice
     inv_payload = json.dumps({

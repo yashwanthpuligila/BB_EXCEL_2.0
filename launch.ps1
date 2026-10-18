@@ -188,124 +188,150 @@ if (-not (Test-Path $ActiveEnvFile)) {
 }
 
 # ------------------------------------------------------------------------------
-# 5. Docker & Compose Availability Check
+# 4b. Fast-Path Warm Check (Reuse Existing Healthy Services)
 # ------------------------------------------------------------------------------
-$dockerCmd = Get-Command "docker" -ErrorAction SilentlyContinue
-if (-not $dockerCmd) {
-    Write-Fail "Docker was not found in your system PATH."
-    Write-Info "Please install Docker Desktop for Windows: https://www.docker.com/products/docker-desktop/"
-    Read-Host "Press Enter to exit"
-    exit 1
-}
-
-$composeTest = docker compose version 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Fail "Docker Compose plugin is missing or malfunctioning."
-    Read-Host "Press Enter to exit"
-    exit 1
-}
-Write-Ok "Docker and Docker Compose detected."
-
-# ------------------------------------------------------------------------------
-# 6. Docker Daemon Check & Auto-Launch
-# ------------------------------------------------------------------------------
-$dockerRunning = $false
-docker info 2>&1 | Out-Null
-if ($LASTEXITCODE -eq 0) {
-    $dockerRunning = $true
-} else {
-    Write-Warn "Docker engine is currently not running. Attempting to start Docker Desktop..."
-    $dockerDesktopExe = "${env:ProgramFiles}\Docker\Docker\Docker Desktop.exe"
-    if (Test-Path $dockerDesktopExe) {
-        Start-Process $dockerDesktopExe
-        Write-Info "Waiting up to 60 seconds for Docker engine to become ready..."
-        $maxWait = 60
-        $timer = [System.Diagnostics.Stopwatch]::StartNew()
-        while ($timer.Elapsed.TotalSeconds -lt $maxWait) {
-            Start-Sleep -Seconds 3
-            docker info 2>&1 | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                $dockerRunning = $true
-                break
-            }
-            Write-Host -NoNewline "."
+$isWarm = $false
+try {
+    $resp = Invoke-RestMethod -Uri $BackendHealthUrl -TimeoutSec 1 -ErrorAction Stop
+    if ($resp.status -eq "healthy") {
+        $fReq = [System.Net.WebRequest]::Create($FrontendUrl)
+        $fReq.Timeout = 1000
+        $fResp = $fReq.GetResponse()
+        if ($fResp.StatusCode -eq 200) {
+            $isWarm = $true
         }
-        Write-Host ""
+        $fResp.Close()
     }
-}
+} catch { }
 
-if (-not $dockerRunning) {
-    Write-Fail "Docker daemon is unreachable. Please start Docker Desktop manually and retry."
-    Read-Host "Press Enter to exit"
-    exit 1
-}
-Write-Ok "Docker daemon is running and responsive."
+if ($isWarm) {
+    Write-Ok "Existing BB_EXL services are healthy! Reusing immediately in <0.5s."
+    Write-Ok "PostgreSQL Database:  CONNECTED & READY"
+    Write-Ok "FastAPI Backend:       HEALTHY (http://localhost:8000)"
+    Write-Ok "React Nginx Frontend:  READY (http://localhost:3000)"
+} else {
+    # ------------------------------------------------------------------------------
+    # 5. Docker & Compose Availability Check
+    # ------------------------------------------------------------------------------
+    $dockerCmd = Get-Command "docker" -ErrorAction SilentlyContinue
+    if (-not $dockerCmd) {
+        Write-Fail "Docker was not found in your system PATH."
+        Write-Info "Please install Docker Desktop for Windows: https://www.docker.com/products/docker-desktop/"
+        Read-Host "Press Enter to exit"
+        exit 1
+    }
 
-# ------------------------------------------------------------------------------
-# 7. Start Services via Docker Compose
-# ------------------------------------------------------------------------------
-Write-Info "Starting application containers (Project: $ComposeProject)..."
-$composeFile = Join-Path $ScriptDir "docker-compose.yml"
+    $composeTest = docker compose version 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Fail "Docker Compose plugin is missing or malfunctioning."
+        Read-Host "Press Enter to exit"
+        exit 1
+    }
+    Write-Ok "Docker and Docker Compose detected."
 
-docker compose -p $ComposeProject -f $composeFile --env-file $ActiveEnvFile up -d 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Fail "Failed to start containers with 'docker compose up -d'."
-    docker compose -p $ComposeProject logs --tail=30
-    Read-Host "Press Enter to exit"
-    exit 1
-}
-Write-Ok "Container startup initiated."
-
-# ------------------------------------------------------------------------------
-# 8. Polling Readiness
-# ------------------------------------------------------------------------------
-Write-Info "Waiting for services to pass all health checks (timeout: ${Timeout}s)..."
-$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-$backendHealthy = $false
-$frontendHealthy = $false
-
-while ($stopwatch.Elapsed.TotalSeconds -lt $Timeout) {
-    if (-not $backendHealthy) {
-        try {
-            $resp = Invoke-RestMethod -Uri $BackendHealthUrl -TimeoutSec 2 -ErrorAction Stop
-            if ($resp.status -eq "healthy") {
-                $backendHealthy = $true
+    # ------------------------------------------------------------------------------
+    # 6. Docker Daemon Check & Auto-Launch
+    # ------------------------------------------------------------------------------
+    $dockerRunning = $false
+    docker info 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        $dockerRunning = $true
+    } else {
+        Write-Warn "Docker engine is currently not running. Attempting to start Docker Desktop..."
+        $dockerDesktopExe = "${env:ProgramFiles}\Docker\Docker\Docker Desktop.exe"
+        if (Test-Path $dockerDesktopExe) {
+            Start-Process $dockerDesktopExe
+            Write-Info "Waiting up to 45 seconds for Docker engine to become ready..."
+            $maxWait = 45
+            $timer = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($timer.Elapsed.TotalSeconds -lt $maxWait) {
+                Start-Sleep -Milliseconds 500
+                docker info 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    $dockerRunning = $true
+                    break
+                }
+                Write-Host -NoNewline "."
             }
-        } catch { }
+            Write-Host ""
+        }
     }
 
-    if (-not $frontendHealthy) {
-        try {
-            $fReq = [System.Net.WebRequest]::Create($FrontendUrl)
-            $fReq.Timeout = 2000
-            $fResp = $fReq.GetResponse()
-            if ($fResp.StatusCode -eq 200) {
-                $frontendHealthy = $true
-            }
-            $fResp.Close()
-        } catch { }
+    if (-not $dockerRunning) {
+        Write-Fail "Docker daemon is unreachable. Please start Docker Desktop manually and retry."
+        Read-Host "Press Enter to exit"
+        exit 1
+    }
+    Write-Ok "Docker daemon is running and responsive."
+
+    # ------------------------------------------------------------------------------
+    # 7. Start Services via Docker Compose
+    # ------------------------------------------------------------------------------
+    Write-Info "Starting application containers (Project: $ComposeProject)..."
+    $composeFile = Join-Path $ScriptDir "docker-compose.yml"
+
+    # Try fast start with --no-build first
+    docker compose -p $ComposeProject -f $composeFile --env-file $ActiveEnvFile up -d --no-build 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        docker compose -p $ComposeProject -f $composeFile --env-file $ActiveEnvFile up -d 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Fail "Failed to start containers with 'docker compose up -d'."
+            docker compose -p $ComposeProject logs --tail=30
+            Read-Host "Press Enter to exit"
+            exit 1
+        }
+    }
+    Write-Ok "Container startup initiated."
+
+    # ------------------------------------------------------------------------------
+    # 8. Polling Readiness (Sub-second 250ms polling)
+    # ------------------------------------------------------------------------------
+    Write-Info "Waiting for services to pass all health checks (timeout: ${Timeout}s)..."
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    $backendHealthy = $false
+    $frontendHealthy = $false
+
+    while ($stopwatch.Elapsed.TotalSeconds -lt $Timeout) {
+        if (-not $backendHealthy) {
+            try {
+                $resp = Invoke-RestMethod -Uri $BackendHealthUrl -TimeoutSec 1 -ErrorAction Stop
+                if ($resp.status -eq "healthy") {
+                    $backendHealthy = $true
+                }
+            } catch { }
+        }
+
+        if (-not $frontendHealthy) {
+            try {
+                $fReq = [System.Net.WebRequest]::Create($FrontendUrl)
+                $fReq.Timeout = 500
+                $fResp = $fReq.GetResponse()
+                if ($fResp.StatusCode -eq 200) {
+                    $frontendHealthy = $true
+                }
+                $fResp.Close()
+            } catch { }
+        }
+
+        if ($backendHealthy -and $frontendHealthy) {
+            break
+        }
+
+        Start-Sleep -Milliseconds 250
     }
 
-    if ($backendHealthy -and $frontendHealthy) {
-        break
+    if (-not ($backendHealthy -and $frontendHealthy)) {
+        Write-Fail "Health checks timed out after ${Timeout} seconds."
+        Write-Info "Recent container logs:"
+        docker compose -p $ComposeProject logs --tail=30
+        Read-Host "Press Enter to exit"
+        exit 1
     }
 
-    Write-Host -NoNewline "."
-    Start-Sleep -Seconds 2
+    Write-Ok "PostgreSQL Database:  CONNECTED & READY"
+    Write-Ok "FastAPI Backend:       HEALTHY (http://localhost:8000)"
+    Write-Ok "React Nginx Frontend:  READY (http://localhost:3000)"
 }
-Write-Host ""
-
-if (-not ($backendHealthy -and $frontendHealthy)) {
-    Write-Fail "Health checks timed out after ${Timeout} seconds."
-    Write-Info "Recent container logs:"
-    docker compose -p $ComposeProject logs --tail=30
-    Read-Host "Press Enter to exit"
-    exit 1
-}
-
-Write-Ok "PostgreSQL Database:  CONNECTED & READY"
-Write-Ok "FastAPI Backend:       HEALTHY (http://localhost:8000)"
-Write-Ok "React Nginx Frontend:  READY (http://localhost:3000)"
 
 # ------------------------------------------------------------------------------
 # 9. Open Application Window & Wait
