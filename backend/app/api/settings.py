@@ -78,11 +78,16 @@ async def get_database_status(
         except Exception:
             pass
 
+    bind_url = db.bind.url if db.bind else None
+    host_str = f"{bind_url.host}:{bind_url.port}" if bind_url and bind_url.port else (str(bind_url.host) if bind_url else "127.0.0.1:5432")
+    db_name = bind_url.database if bind_url and bind_url.database else settings.DB_NAME
+    engine_name = (version.split(",")[0] if version else "PostgreSQL").strip()
+
     return {
         "status": "online",
-        "engine": "PostgreSQL 16-alpine",
-        "database_name": "bb_exl",
-        "host": "localhost:5432 (Docker: bb_exl_postgres)",
+        "engine": engine_name,
+        "database_name": db_name,
+        "host": host_str,
         "version": version,
         "public_tables": len(table_stats),
         "total_records": total_rows,

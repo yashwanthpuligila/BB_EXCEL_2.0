@@ -48,6 +48,17 @@ def create_user_session_and_set_cookie(
     )
     return session
 
+@router.get("/config")
+def get_auth_config():
+    """
+    Public runtime authentication configuration.
+    Returns configured Google Client ID to allow runtime configuration
+    without frontend asset recompilation.
+    """
+    return {
+        "google_client_id": settings.GOOGLE_CLIENT_ID or ""
+    }
+
 @router.post("/google", response_model=UserResponse)
 async def google_login(
     req: GoogleLoginRequest,

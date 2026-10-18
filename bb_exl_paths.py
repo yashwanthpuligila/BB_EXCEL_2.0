@@ -2,21 +2,20 @@
 """
 BB_EXL Path & Environment Resolution Helper
 -------------------------------------------
-Provides deterministic path resolution for development and PyInstaller frozen execution.
+Provides deterministic path resolution for development and PyInstaller frozen execution
+in a native Windows desktop environment (without Docker).
 
 Safety & Design Invariants:
 1. When frozen, locates the release directory via Path(sys.executable).resolve().parent.
 2. Never uses sys._MEIPASS for persistent or mutable data.
 3. Separates read-only application assets (beside executable) from mutable user state.
 4. Stores mutable configuration, logs, browser profiles, and runtime locks in %LOCALAPPDATA%\\BB_EXL\\.
-5. Keeps Compose project name strictly pinned to 'bb_excel' to preserve named volume identity.
+5. Resolves frontend distribution assets beside executable or in project root.
 """
 
 import sys
 import os
 from pathlib import Path
-
-COMPOSE_PROJECT_NAME = "bb_excel"
 
 def is_frozen() -> bool:
     """Detect whether running inside a PyInstaller frozen bundle."""
@@ -42,11 +41,11 @@ def get_local_appdata_dir() -> Path:
         base = Path(appdata) / "BB_EXL"
     else:
         base = Path.home() / ".bb_exl"
-    
+
     # Ensure standard directory structure
     for subdir in ("logs", "edge_profile", "runtime"):
         (base / subdir).mkdir(parents=True, exist_ok=True)
-        
+
     return base
 
 def get_user_env_file() -> Path:
@@ -76,23 +75,45 @@ def get_env_example_file() -> Path:
     """Get the template .env.example file."""
     return get_app_dir() / ".env.example"
 
-def get_compose_file() -> Path:
-    """Get the docker-compose.yml file path."""
-    return get_app_dir() / "docker-compose.yml"
-
 def get_log_file() -> Path:
     """Get the launcher persistent log file path."""
     return get_local_appdata_dir() / "logs" / "launcher.log"
 
-def get_lock_file() -> Path:
-    """Get the runtime single-instance lock file path."""
-    return get_local_appdata_dir() / "runtime" / "bb_exl.lock"
-
-def get_edge_profile_dir() -> Path:
-    """Get the dedicated Microsoft Edge browser profile directory."""
-    return get_local_appdata_dir() / "edge_profile"
+def get_backend_log_file() -> Path:
+    """Get the backend API persistent log file path."""
+    return get_local_appdata_dir() / "logs" / "backend.log"
 
 def get_startup_log_file() -> Path:
     """Get the persistent startup timing log file path."""
     return get_local_appdata_dir() / "logs" / "startup.log"
 
+def get_lock_file() -> Path:
+    """Get the runtime single-instance lock file path."""
+    return get_local_appdata_dir() / "runtime" / "bb_exl.lock"
+
+def get_backend_pid_file() -> Path:
+    """Get the backend process PID tracking file path."""
+    return get_local_appdata_dir() / "runtime" / "backend.pid"
+
+def get_edge_profile_dir() -> Path:
+    """Get the dedicated Microsoft Edge browser profile directory."""
+    return get_local_appdata_dir() / "edge_profile"
+
+def get_frontend_dist_dir() -> Path:
+    """Resolve directory containing compiled React static files."""
+    env_dist = os.environ.get("FRONTEND_DIST_DIR")
+    if env_dist and Path(env_dist).exists():
+        return Path(env_dist).resolve()
+
+    app_dir = get_app_dir()
+
+    candidates = [
+        app_dir / "frontend" / "dist",
+        app_dir / "dist",
+        app_dir.parent / "frontend" / "dist",
+    ]
+    for c in candidates:
+        if c.exists() and (c / "index.html").exists():
+            return c.resolve()
+
+    return (app_dir / "frontend" / "dist").resolve()

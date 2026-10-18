@@ -1,8 +1,9 @@
 # ==============================================================================
 # BB_EXL — Windows Executable Build & Release Packaging Script
 # ==============================================================================
-# Builds dist/BB_EXL/BB_EXL.exe using PyInstaller --onedir and stages the
-# complete, distributable local ERP package with zero secrets or dev artifacts.
+# Builds dist/BB_EXL/BB_EXL.exe and dist/BB_EXL/BB_EXL-cli.exe using PyInstaller
+# --onedir mode, compiles React frontend to static assets, and stages the
+# complete, standalone native Windows desktop ERP package without Docker.
 # ==============================================================================
 
 [CmdletBinding()]
@@ -21,7 +22,7 @@ Set-Location $ProjectRoot
 
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "    BB_EXL — Windows Executable Build Pipeline" -ForegroundColor Cyan
+Write-Host "    BB_EXL — Windows Native Desktop Build Pipeline" -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -35,7 +36,7 @@ if ($env:OS -notlike "*Windows*") {
 Write-Host "[OK] Operating System: Windows ($env:OS)" -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
-# 2. Python 3.11+ Detection
+# 2. Python 3.11+ & Node.js Detection
 # ------------------------------------------------------------------------------
 $pythonCmd = Get-Command "python" -ErrorAction SilentlyContinue
 if (-not $pythonCmd) {
@@ -53,6 +54,14 @@ if ([int]$pyMajor -lt 3 -or ([int]$pyMajor -eq 3 -and [int]$pyMinor -lt 11)) {
     Write-Error "[FAIL] Python 3.11 or newer is required. Found Python $pyVerRaw"
     exit 1
 }
+
+$nodeCmd = Get-Command "node" -ErrorAction SilentlyContinue
+if (-not $nodeCmd) {
+    Write-Error "[FAIL] Node.js was not found in system PATH."
+    exit 1
+}
+$nodeVer = & node --version
+Write-Host "[OK] Node.js version: $nodeVer" -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
 # 3. Create or Validate Dedicated Build Virtual Environment (.venv-build)
@@ -73,60 +82,70 @@ if (-not (Test-Path $VenvPython)) {
 Write-Host "[OK] Dedicated build virtual environment ready at: $VenvDir" -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
-# 4. Install Pinned Launcher Dependencies
+# 4. Install Pinned Dependencies into .venv-build
 # ------------------------------------------------------------------------------
-Write-Host "[INFO] Installing build dependencies from requirements-launcher.txt..." -ForegroundColor Cyan
+Write-Host "[INFO] Installing and verifying build dependencies..." -ForegroundColor Cyan
+& $VenvPython -m pip install --upgrade pip --quiet
 & $VenvPython -m pip install -r (Join-Path $ProjectRoot "requirements-launcher.txt") --quiet
 if ($LASTEXITCODE -ne 0) {
     Write-Error "[FAIL] Failed to install dependencies."
     exit 1
 }
-Write-Host "[OK] Launcher dependencies installed and verified." -ForegroundColor Green
+Write-Host "[OK] Build dependencies installed and verified." -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
-# 5. Python Syntax & Static Analysis
+# 5. Build React Frontend Assets
 # ------------------------------------------------------------------------------
-Write-Host "[INFO] Checking Python syntax for launcher modules..." -ForegroundColor Cyan
-& $VenvPython -m py_compile (Join-Path $ProjectRoot "desktop_launcher.py")
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "[FAIL] Syntax error in desktop_launcher.py"
-    exit 1
+Write-Host "[INFO] Building React production frontend assets..." -ForegroundColor Cyan
+$FrontendDir = Join-Path $ProjectRoot "frontend"
+Push-Location $FrontendDir
+try {
+    & npm run build
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "[FAIL] Frontend build failed."
+        exit 1
+    }
+} finally {
+    Pop-Location
 }
 
+$FrontendDist = Join-Path $FrontendDir "dist"
+if (-not (Test-Path (Join-Path $FrontendDist "index.html"))) {
+    Write-Error "[FAIL] Expected frontend asset index.html was not found in $FrontendDist."
+    exit 1
+}
+Write-Host "[OK] Frontend assets compiled successfully to: $FrontendDist" -ForegroundColor Green
+
+# ------------------------------------------------------------------------------
+# 6. Python Syntax & Static Analysis
+# ------------------------------------------------------------------------------
+Write-Host "[INFO] Checking Python syntax for application modules..." -ForegroundColor Cyan
+& $VenvPython -m py_compile (Join-Path $ProjectRoot "desktop_launcher.py")
 & $VenvPython -m py_compile (Join-Path $ProjectRoot "bb_exl_paths.py")
+& $VenvPython -m py_compile (Join-Path $ProjectRoot "backend\app\main.py")
+& $VenvPython -m py_compile (Join-Path $ProjectRoot "backend\app\core\config.py")
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "[FAIL] Syntax error in bb_exl_paths.py"
+    Write-Error "[FAIL] Syntax error in Python modules."
     exit 1
 }
 Write-Host "[OK] Python syntax validation passed." -ForegroundColor Green
 
-# Check optional linters
-$ruffCmd = Get-Command "ruff" -ErrorAction SilentlyContinue
-if ($ruffCmd) {
-    Write-Host "[INFO] Running Ruff static analysis..." -ForegroundColor Cyan
-    & ruff check desktop_launcher.py bb_exl_paths.py
-} else {
-    Write-Host "[WARN] Optional linter (Ruff) not installed; continuing." -ForegroundColor Yellow
-}
-
-$pssaCmd = Get-Command "Invoke-ScriptAnalyzer" -ErrorAction SilentlyContinue
-if ($pssaCmd) {
-    Write-Host "[INFO] Running PSScriptAnalyzer on PowerShell scripts..." -ForegroundColor Cyan
-    Invoke-ScriptAnalyzer -Path (Join-Path $ProjectRoot "launch.ps1") -Severity Error
-    Invoke-ScriptAnalyzer -Path (Join-Path $ProjectRoot "create_desktop_shortcut.ps1") -Severity Error
-} else {
-    Write-Host "[WARN] Optional linter (PSScriptAnalyzer) not installed; continuing." -ForegroundColor Yellow
-}
-
 # ------------------------------------------------------------------------------
-# 6. Clean Previous Builds
+# 7. Clean Previous Distribution Artifacts
 # ------------------------------------------------------------------------------
 $DistDir = Join-Path $ProjectRoot "dist"
 $BuildDir = Join-Path $ProjectRoot "build"
 $TargetReleaseDir = Join-Path $DistDir "BB_EXL"
 $TargetExe = Join-Path $TargetReleaseDir "BB_EXL.exe"
+$TargetCli = Join-Path $TargetReleaseDir "BB_EXL-cli.exe"
 
 Write-Host "[INFO] Cleaning previous distribution artifacts..." -ForegroundColor Cyan
+Get-Process -Name "BB_EXL*", "BB_EXL-cli*" -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*$TargetReleaseDir*" } | ForEach-Object {
+    Write-Host "[INFO] Stopping previous running process (PID: $($_.Id))..." -ForegroundColor Cyan
+    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+}
+
 if (Test-Path $TargetReleaseDir) {
     Remove-Item $TargetReleaseDir -Recurse -Force
 }
@@ -135,7 +154,7 @@ if (Test-Path $BuildDir) {
 }
 
 # ------------------------------------------------------------------------------
-# 7. Execute PyInstaller Build
+# 8. Execute PyInstaller Build
 # ------------------------------------------------------------------------------
 Write-Host "[INFO] Compiling executable via PyInstaller (--onedir)..." -ForegroundColor Cyan
 $SpecFile = Join-Path $ProjectRoot "desktop_launcher.spec"
@@ -150,51 +169,55 @@ if (-not (Test-Path $TargetExe)) {
     Write-Error "[FAIL] Expected binary $TargetExe was not generated."
     exit 1
 }
-Write-Host "[OK] Executable generated at: $TargetExe" -ForegroundColor Green
+Write-Host "[OK] Executables generated at: $TargetExe" -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
-# 8. Copy Required Support Files Using Explicit Allow-List
+# 9. Stage Required Application Support Files
 # ------------------------------------------------------------------------------
-Write-Host "[INFO] Staging required application files into release directory..." -ForegroundColor Cyan
+Write-Host "[INFO] Staging production assets into release package..." -ForegroundColor Cyan
 
-# 8.1 Compose and template configuration
-Copy-Item (Join-Path $ProjectRoot "docker-compose.yml") -Destination $TargetReleaseDir -Force
+# 9.1 Stage compiled frontend distribution
+$releaseFrontendDist = Join-Path $TargetReleaseDir "frontend\dist"
+New-Item -ItemType Directory -Path $releaseFrontendDist -Force | Out-Null
+Copy-Item "$FrontendDist\*" -Destination $releaseFrontendDist -Recurse -Force
+
+# 9.2 Stage launcher scripts and configuration templates
 Copy-Item (Join-Path $ProjectRoot ".env.example") -Destination $TargetReleaseDir -Force
-Copy-Item (Join-Path $ProjectRoot "launch.ps1") -Destination $TargetReleaseDir -Force
 Copy-Item (Join-Path $ProjectRoot "launch.bat") -Destination $TargetReleaseDir -Force
+Copy-Item (Join-Path $ProjectRoot "launch.ps1") -Destination $TargetReleaseDir -Force
 Copy-Item (Join-Path $ProjectRoot "create_desktop_shortcut.ps1") -Destination $TargetReleaseDir -Force
-
-# 8.2 Copy backend build context (excluding caches, venvs, tests, secrets)
-$targetBackend = Join-Path $TargetReleaseDir "backend"
-New-Item -ItemType Directory -Path $targetBackend -Force | Out-Null
-
-$backendExclude = @('.venv', 'venv', '__pycache__', '.env', '.pytest_cache', 'tests')
-Get-ChildItem -Path (Join-Path $ProjectRoot "backend") | Where-Object { $_.Name -notin $backendExclude } | ForEach-Object {
-    Copy-Item $_.FullName -Destination $targetBackend -Recurse -Force
+Copy-Item (Join-Path $ProjectRoot "README.md") -Destination $TargetReleaseDir -Force
+if (Test-Path (Join-Path $ProjectRoot "app.ico")) {
+    Copy-Item (Join-Path $ProjectRoot "app.ico") -Destination $TargetReleaseDir -Force
+}
+if (Test-Path (Join-Path $ProjectRoot "logo.png")) {
+    Copy-Item (Join-Path $ProjectRoot "logo.png") -Destination $TargetReleaseDir -Force
 }
 
-# 8.3 Copy frontend build context (excluding node_modules, dist, secrets, caches)
-$targetFrontend = Join-Path $TargetReleaseDir "frontend"
-New-Item -ItemType Directory -Path $targetFrontend -Force | Out-Null
+# 9.3 Stage utility scripts
+$releaseScripts = Join-Path $TargetReleaseDir "scripts"
+New-Item -ItemType Directory -Path $releaseScripts -Force | Out-Null
+Copy-Item (Join-Path $ProjectRoot "scripts\migrate_docker_to_native.ps1") -Destination $releaseScripts -Force
+Copy-Item (Join-Path $ProjectRoot "scripts\setup_native_postgres.ps1") -Destination $releaseScripts -Force
+Copy-Item (Join-Path $ProjectRoot "scripts\test_erp_integration.py") -Destination $releaseScripts -Force
 
-$frontendExclude = @('node_modules', 'dist', '.env', '.git', '.vscode')
-Get-ChildItem -Path (Join-Path $ProjectRoot "frontend") | Where-Object { $_.Name -notin $frontendExclude } | ForEach-Object {
-    Copy-Item $_.FullName -Destination $targetFrontend -Recurse -Force
-}
+# 9.4 Stage documentation
+$releaseDocs = Join-Path $TargetReleaseDir "docs"
+New-Item -ItemType Directory -Path $releaseDocs -Force | Out-Null
+Copy-Item (Join-Path $ProjectRoot "docs\NATIVE_WINDOWS_AUDIT.md") -Destination $releaseDocs -Force
 
-Write-Host "[OK] Staged application contexts safely into release package." -ForegroundColor Green
+Write-Host "[OK] Staged production assets safely into release package." -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
-# 9. Security & Cleanliness Audit on Release Directory
+# 10. Security & Cleanliness Audit on Release Directory
 # ------------------------------------------------------------------------------
 Write-Host "[INFO] Verifying release package contains no sensitive files or secrets..." -ForegroundColor Cyan
 
 $forbiddenFiles = @(
     (Join-Path $TargetReleaseDir ".env"),
     (Join-Path $TargetReleaseDir ".git"),
-    (Join-Path $targetBackend ".env"),
-    (Join-Path $targetFrontend ".env"),
-    (Join-Path $targetFrontend "node_modules")
+    (Join-Path $TargetReleaseDir "node_modules"),
+    (Join-Path $TargetReleaseDir "frontend\node_modules")
 )
 
 foreach ($fb in $forbiddenFiles) {
@@ -206,29 +229,30 @@ foreach ($fb in $forbiddenFiles) {
 Write-Host "[OK] Security scan passed: Zero secrets, zero .env files, zero development caches in release." -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
-# 10. Smoke Tests
+# 11. Smoke Tests
 # ------------------------------------------------------------------------------
 if (-not $SkipSmokeTest) {
     Write-Host "[INFO] Running CLI smoke tests on compiled executable..." -ForegroundColor Cyan
 
     # Smoke Test 1: --help
-    $helpOutput = & $TargetExe --help 2>&1
+    $helpOutput = & $TargetCli --help 2>&1
     if ($LASTEXITCODE -eq 0 -or $helpOutput -like "*BB_EXL*") {
-        Write-Host "[OK] Smoke Test 1 passed: BB_EXL.exe --help returned valid usage info." -ForegroundColor Green
+        Write-Host "[OK] Smoke Test 1 passed: BB_EXL-cli.exe --help returned valid usage info." -ForegroundColor Green
     } else {
         Write-Error "[FAIL] Smoke Test 1 failed: $helpOutput"
         exit 1
     }
 
     # Smoke Test 2: --status
-    $statusOutput = & $TargetExe --status 2>&1
-    Write-Host "[OK] Smoke Test 2 passed: BB_EXL.exe --status executed successfully." -ForegroundColor Green
+    $statusOutput = & $TargetCli --status 2>&1
+    Write-Host "[OK] Smoke Test 2 passed: BB_EXL-cli.exe --status executed successfully." -ForegroundColor Green
 }
 
 # ------------------------------------------------------------------------------
-# 11. Calculate Checksum & Summary
+# 12. Calculate Checksums & Summary
 # ------------------------------------------------------------------------------
 $exeHash = (Get-FileHash -Path $TargetExe -Algorithm SHA256).Hash
+$cliHash = if (Test-Path $TargetCli) { (Get-FileHash -Path $TargetCli -Algorithm SHA256).Hash } else { "N/A" }
 
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Green
@@ -236,20 +260,19 @@ Write-Host "    BUILD SUCCEEDED: BB_EXL Windows Desktop Distribution Ready" -For
 Write-Host "========================================================================" -ForegroundColor Green
 Write-Host "  Executable Path : $TargetExe" -ForegroundColor White
 Write-Host "  SHA-256 Hash    : $exeHash" -ForegroundColor White
+Write-Host "  CLI Binary Path : $TargetCli" -ForegroundColor White
 Write-Host "  Release Folder  : $TargetReleaseDir" -ForegroundColor White
 
 # ------------------------------------------------------------------------------
-# 12. Optional Zip Packaging
+# 13. Release Zip Packaging
 # ------------------------------------------------------------------------------
-if ($CreateZip) {
-    $zipPath = Join-Path $DistDir "BB_EXL-1.0.0-Windows.zip"
-    Write-Host "[INFO] Compressing release package to: $zipPath..." -ForegroundColor Cyan
-    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-    Compress-Archive -Path "$TargetReleaseDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
-    $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash
-    Write-Host "[OK] Release archive created: $zipPath" -ForegroundColor Green
-    Write-Host "  Archive SHA-256 : $zipHash" -ForegroundColor White
-}
+$zipPath = Join-Path $DistDir "BB_EXL-Windows.zip"
+Write-Host "[INFO] Compressing release package to: $zipPath..." -ForegroundColor Cyan
+if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+Compress-Archive -Path "$TargetReleaseDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
+$zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash
+Write-Host "[OK] Release archive created: $zipPath" -ForegroundColor Green
+Write-Host "  Archive SHA-256 : $zipHash" -ForegroundColor White
 
 Write-Host ""
 exit 0

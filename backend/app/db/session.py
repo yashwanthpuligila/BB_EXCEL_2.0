@@ -23,3 +23,14 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+def check_db_connection() -> tuple[bool, str]:
+    """Test PostgreSQL connectivity and return (success, message)."""
+    try:
+        with engine.connect() as conn:
+            from sqlalchemy import text
+            res = conn.execute(text("SELECT version()")).scalar()
+            ver_clean = (res.split(",")[0] if res else "PostgreSQL").strip()
+            return True, ver_clean
+    except Exception as e:
+        return False, str(e)

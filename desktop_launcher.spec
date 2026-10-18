@@ -1,30 +1,162 @@
 # -*- mode: python ; coding: utf-8 -*-
 """
-PyInstaller Specification for BB_EXL
--------------------------------------
-Compiles desktop_launcher.py into dist/BB_EXL/BB_EXL.exe in --onedir mode.
+PyInstaller Specification for BB_EXL (Native Windows Architecture)
+-------------------------------------------------------------------
+Compiles desktop_launcher.py and embedded backend into dist/BB_EXL/
+in --onedir mode for native Windows execution without Docker.
 """
 
-from PyInstaller.utils.hooks import collect_submodules
+import sys
+import os
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 
 block_cipher = None
 
+# Base directories
+project_root = Path.cwd().resolve()
+backend_dir = project_root / "backend"
+
+# Ensure backend and project root are in Python path during analysis
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+if str(backend_dir) not in sys.path:
+    sys.path.insert(0, str(backend_dir))
+
+# Collect data files for reportlab and xhtml2pdf if present
+datas = []
+try:
+    datas += collect_data_files('reportlab')
+except Exception:
+    pass
+
+try:
+    datas += collect_data_files('xhtml2pdf')
+except Exception:
+    pass
+
+hidden_imports = [
+    'bb_exl_paths',
+    'json',
+    'urllib.request',
+    'argparse',
+    'logging',
+    'secrets',
+    'socket',
+    'subprocess',
+    'shutil',
+    'ctypes',
+    
+    # Uvicorn server dependencies
+    'uvicorn',
+    'uvicorn.logging',
+    'uvicorn.loops',
+    'uvicorn.loops.auto',
+    'uvicorn.loops.asyncio',
+    'uvicorn.protocols',
+    'uvicorn.protocols.http',
+    'uvicorn.protocols.http.auto',
+    'uvicorn.protocols.http.h11_impl',
+    'uvicorn.protocols.http.httptools_impl',
+    'uvicorn.protocols.websockets',
+    'uvicorn.protocols.websockets.auto',
+    'uvicorn.protocols.websockets.websockets_impl',
+    'uvicorn.protocols.websockets.wsproto_impl',
+    'uvicorn.lifespan',
+    'uvicorn.lifespan.on',
+    'uvicorn.lifespan.off',
+
+    # FastAPI & Starlette dependencies
+    'fastapi',
+    'fastapi.staticfiles',
+    'fastapi.responses',
+    'fastapi.middleware',
+    'fastapi.middleware.cors',
+    'starlette',
+    'starlette.middleware',
+    'starlette.middleware.cors',
+    'starlette.staticfiles',
+    'starlette.responses',
+    'starlette.routing',
+
+    # Database & ORM
+    'sqlalchemy',
+    'sqlalchemy.dialects.postgresql',
+    'sqlalchemy.dialects.postgresql.psycopg2',
+    'sqlalchemy.dialects.postgresql.psycopg',
+    'psycopg2',
+    'psycopg2._psycopg',
+    'alembic',
+
+    # PDF & Excel Generation
+    'reportlab',
+    'reportlab.pdfgen',
+    'reportlab.lib',
+    'reportlab.lib.pagesizes',
+    'xhtml2pdf',
+    'openpyxl',
+    'pandas',
+
+    # Validation & Security
+    'pydantic',
+    'pydantic_settings',
+    'email_validator',
+    'bcrypt',
+    'passlib',
+    'passlib.handlers.bcrypt',
+    'jose',
+    'google.oauth2',
+    'google.oauth2.id_token',
+    'google.auth',
+    'google.auth.transport.requests',
+
+    # App internal modules
+    'app',
+    'app.main',
+    'app.core.config',
+    'app.core.security',
+    'app.core.auth',
+    'app.db.base',
+    'app.db.session',
+    'app.models',
+    'app.models.user',
+    'app.models.customer',
+    'app.models.product',
+    'app.models.invoice',
+    'app.models.payment',
+    'app.models.settings',
+    'app.models.audit',
+    'app.schemas',
+    'app.schemas.auth',
+    'app.schemas.customer',
+    'app.schemas.product',
+    'app.schemas.invoice',
+    'app.schemas.payment',
+    'app.schemas.settings',
+    'app.schemas.dashboard',
+    'app.schemas.reports',
+    'app.services',
+    'app.services.seed_service',
+    'app.services.invoice_service',
+    'app.services.pdf_service',
+    'app.services.excel_service',
+    'app.api',
+    'app.api.auth',
+    'app.api.dashboard',
+    'app.api.customers',
+    'app.api.products',
+    'app.api.invoices',
+    'app.api.payments',
+    'app.api.settings',
+    'app.api.reports',
+]
+
 a = Analysis(
     ['desktop_launcher.py'],
-    pathex=['.'],
+    pathex=['.', 'backend'],
     binaries=[],
-    datas=[],
-    hiddenimports=[
-        'bb_exl_paths',
-        'json',
-        'urllib.request',
-        'argparse',
-        'logging',
-        'secrets',
-        'socket',
-        'subprocess',
-        'shutil',
-    ],
+    datas=datas,
+    hiddenimports=hidden_imports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -32,10 +164,9 @@ a = Analysis(
         'tkinter',
         'matplotlib',
         'scipy',
-        'numpy',
-        'pandas',
-        'openpyxl',
         'pytest',
+        'IPython',
+        'jupyter',
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
@@ -45,6 +176,9 @@ a = Analysis(
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
+app_icon = str(project_root / 'app.ico') if (project_root / 'app.ico').exists() else None
+
+# 1. Main Windowed GUI Executable (no black CMD flash)
 exe_gui = EXE(
     pyz,
     a.scripts,
@@ -61,8 +195,10 @@ exe_gui = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=app_icon,
 )
 
+# 2. Console Executable for terminal commands (--help, --status, --stop)
 exe_cli = EXE(
     pyz,
     a.scripts,
@@ -73,12 +209,13 @@ exe_cli = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,  # Console application for CLI terminal commands
+    console=True,  # Console application for CLI terminal output
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=app_icon,
 )
 
 coll = COLLECT(

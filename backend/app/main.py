@@ -1,9 +1,13 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+
 from app.core.config import settings
 from app.db.base import Base
-from app.db.session import engine, SessionLocal
+from app.db.session import engine, SessionLocal, check_db_connection
 from app.models import *  # register all models
 from app.services.seed_service import seed_initial_database
 
@@ -18,16 +22,21 @@ from app.api.reports import router as reports_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize database tables
-    Base.metadata.create_all(bind=engine)
-    
-    # Seed initial data matching SVGs if empty
-    db = SessionLocal()
-    try:
-        seed_initial_database(db)
-    finally:
-        db.close()
-    
+    # Test database connectivity
+    connected, msg = check_db_connection()
+    if connected:
+        try:
+            Base.metadata.create_all(bind=engine)
+            db = SessionLocal()
+            try:
+                seed_initial_database(db)
+            finally:
+                db.close()
+        except Exception as e:
+            print(f"[WARN] Database initialization notice: {e}")
+    else:
+        print(f"[WARN] PostgreSQL not connected on startup: {msg}")
+
     yield
 
 app = FastAPI(
@@ -59,12 +68,45 @@ app.include_router(reports_router, prefix=settings.API_V1_STR)
 
 @app.get("/api/health")
 def health_check():
+    connected, msg = check_db_connection()
     return {
-        "status": "healthy",
+        "status": "healthy" if connected else "degraded",
         "app": settings.PROJECT_NAME,
-        "database": "PostgreSQL 18 Connected"
+        "database": msg if connected else f"Database Error: {msg}",
+        "database_connected": connected
+    }
+
+# Mount static frontend assets if distribution directory exists
+frontend_dist = settings.FRONTEND_DIST_DIR
+assets_dir = frontend_dist / "assets"
+if assets_dir.exists():
+    app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+@app.get("/{full_path:path}")
+async def serve_spa_frontend(full_path: str):
+    # Guard API and docs routes from falling back to HTML
+    if full_path.startswith("api") or full_path.startswith("docs") or full_path.startswith("redoc") or full_path == "openapi.json":
+        raise HTTPException(status_code=404, detail="Resource not found")
+
+    # If specific static file exists in dist, serve it (e.g. vite.svg, favicon.ico)
+    if frontend_dist.exists():
+        candidate_file = (frontend_dist / full_path).resolve()
+        # Security check: ensure file path doesn't escape frontend_dist
+        if candidate_file.is_file() and str(candidate_file).startswith(str(frontend_dist.resolve())):
+            return FileResponse(candidate_file)
+
+        index_file = frontend_dist / "index.html"
+        if index_file.exists():
+            return FileResponse(index_file)
+
+    return {
+        "message": "BB_EXL Backend API is running.",
+        "api_docs": "/docs",
+        "health": "/api/health",
+        "frontend_status": f"Frontend assets not found at: {frontend_dist}"
     }
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("app.main:app", host=settings.HOST, port=settings.PORT, reload=True)
+

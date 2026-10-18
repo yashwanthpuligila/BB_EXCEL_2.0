@@ -1,26 +1,25 @@
 #!/usr/bin/env python3
 """
-BB_EXL Desktop Application Launcher (Optimized)
------------------------------------------------
+BB_EXL Desktop Application Launcher (Native Windows Architecture)
+-----------------------------------------------------------------
 Sri Laxmi Gayatri Traders — Invoice ERP
 
-Main executable entry point for local Windows packaging and desktop deployment.
-Optimized for ultra-fast startup, silent windowless launching, and instant service reuse:
-- Instant warm-path bypass (<0.5s) when existing containers are already healthy.
+Main executable entry point for native Windows desktop deployment.
+Runs 100% WITHOUT Docker Desktop:
+- Seamless single-instance Windows launcher.
+- Integrated FastAPI backend server + React SPA frontend on loopback (127.0.0.1:8000).
+- Native PostgreSQL readiness verification & automatic service detection.
 - Subprocesses use CREATE_NO_WINDOW: zero black CMD/conhost console window flashes.
-- Sub-second health polling (250ms interval) with non-blocking timeouts.
-- Fast Docker daemon polling (0.5s) without fixed delays.
-- Docker Compose uses --no-build during startup to prevent redundant rebuild scans.
-- Re-activation of running window on duplicate launch without blocking dialogs.
-- Detailed timestamped profiling logged to %LOCALAPPDATA%\\BB_EXL\\logs\\startup.log.
-- Deterministic path resolution via bb_exl_paths (PyInstaller --onedir compatible).
-- PostgreSQL volume persistence strictly guarded under project name 'bb_excel'.
+- Microsoft Edge Application Mode with isolated profile directory.
+- Fast-path warm start (<0.5s) when backend is already running.
+- Clean shutdown handling: prompts user on window close, cleanly terminates only tracked processes.
+- Never touches unrelated processes or global PostgreSQL services.
+- Detailed timestamped profiling and persistent logging in %LOCALAPPDATA%\\BB_EXL\\logs\\.
 """
 
 import sys
 import os
 import time
-import shutil
 import socket
 import secrets
 import argparse
@@ -30,13 +29,21 @@ import json
 import logging
 from pathlib import Path
 
+# Add backend directory to sys.path so app modules are discoverable
+SCRIPT_DIR = Path(__file__).resolve().parent
+BACKEND_DIR = SCRIPT_DIR / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
 # Local path helper
 import bb_exl_paths
 
 # Windows Creation Flag for silent windowless subprocess execution
 WIN32_NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
-# ANSI Terminal Colors
+# Terminal formatting
 CYAN = "\033[96m"
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
@@ -44,8 +51,9 @@ RED = "\033[91m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
 
-FRONTEND_URL = "http://localhost:3000"
-BACKEND_HEALTH_URL = "http://localhost:8000/api/health"
+DEFAULT_PORT = 8000
+FRONTEND_URL = f"http://127.0.0.1:{DEFAULT_PORT}"
+BACKEND_HEALTH_URL = f"http://127.0.0.1:{DEFAULT_PORT}/api/health"
 
 # Persistent logging
 log_file = bb_exl_paths.get_log_file()
@@ -105,7 +113,7 @@ def print_banner():
 / /_/ / /_/ /  / /___ /   / /___ / __/ _/ // /  
 \____/\____/  /_____//_/|_\____//____/(_)___/   
                                                 
- Sri Laxmi Gayatri Traders — Desktop Invoice ERP (Optimized)
+ Sri Laxmi Gayatri Traders — Desktop Invoice ERP (Native Windows)
 ========================================================================{RESET}"""
     if sys.stdout and not sys.stdout.closed:
         print(banner)
@@ -217,9 +225,7 @@ class SingleInstanceLock:
                 pass
 
 def activate_existing_window() -> bool:
-    """
-    Reactivate the existing BB_EXL Edge window if an instance is already running.
-    """
+    """Reactivate existing BB_EXL Edge window if an instance is already running."""
     if sys.platform == "win32":
         try:
             import ctypes
@@ -234,7 +240,7 @@ def activate_existing_window() -> bool:
                         buff = ctypes.create_unicode_buffer(length + 1)
                         user32.GetWindowTextW(hwnd, buff, length + 1)
                         title = buff.value
-                        if "BB_EXL" in title or "Sri Laxmi Gayatri" in title or ("localhost:3000" in title):
+                        if "BB_EXL" in title or "Sri Laxmi Gayatri" in title or ("127.0.0.1:8000" in title) or ("localhost:8000" in title):
                             found_hwnd = hwnd
                             return False
                 return True
@@ -249,7 +255,7 @@ def activate_existing_window() -> bool:
         except Exception:
             pass
 
-    # Fallback: invoke msedge --app which natively focuses the existing instance
+    # Fallback: focus via msedge --app
     edge_paths = [
         Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
@@ -262,23 +268,53 @@ def activate_existing_window() -> bool:
     return False
 
 def ensure_env_file() -> Path:
-    """Ensure a valid .env configuration exists."""
+    """Ensure a valid local .env configuration exists in %LOCALAPPDATA%\\BB_EXL\\.env."""
     env_file = bb_exl_paths.resolve_active_env_file()
     if env_file.exists():
         return env_file
 
     env_example = bb_exl_paths.get_env_example_file()
     if not env_example.exists():
-        log_error(f"Template {env_example.name} not found beside executable.")
-        return env_file
+        log_warn("Template .env.example not found; generating default configuration.")
+        content = f"""# BB_EXL Local Configuration
+PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
+VERSION="1.0.0"
+ENVIRONMENT="production"
+
+# Native PostgreSQL Configuration (Loopback default)
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=bb_exl
+DB_USER=postgres
+DB_PASSWORD=postgres
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/bb_exl
+
+# Security
+SECRET_KEY={secrets.token_hex(32)}
+SESSION_COOKIE_NAME=bb_exl_session
+SESSION_EXPIRE_HOURS=24
+COOKIE_SECURE=false
+
+# Google OAuth
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# Admin User
+INITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com
+INITIAL_ADMIN_PASSWORD=admin123
+"""
+    else:
+        try:
+            content = env_example.read_text(encoding="utf-8")
+            random_secret = secrets.token_hex(32)
+            content = content.replace(
+                "SECRET_KEY=bb_exl_super_secure_jwt_secret_key_change_in_production_min_32_characters",
+                f"SECRET_KEY={random_secret}"
+            )
+        except Exception:
+            content = f"SECRET_KEY={secrets.token_hex(32)}\nDATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/bb_exl\n"
 
     try:
-        content = env_example.read_text(encoding="utf-8")
-        random_secret = secrets.token_hex(32)
-        content = content.replace(
-            "SECRET_KEY=bb_exl_super_secure_jwt_secret_key_change_in_production_min_32_characters",
-            f"SECRET_KEY={random_secret}"
-        )
         env_file.parent.mkdir(parents=True, exist_ok=True)
         env_file.write_text(content, encoding="utf-8")
         log_success(f"Generated secure configuration at: {env_file}")
@@ -287,242 +323,177 @@ def ensure_env_file() -> Path:
 
     return env_file
 
-def probe_services_healthy(timeout: float = 0.3) -> bool:
-    """
-    Fast-path health probe:
-    Directly tests if both backend and frontend are already answering HTTP requests.
-    Takes <30ms when services are warm.
-    """
-    # 1. Backend Health
+def probe_backend_healthy(timeout: float = 0.4) -> bool:
+    """Fast-path health probe: checks if backend is already responding."""
     try:
         req = urllib.request.Request(BACKEND_HEALTH_URL, headers={"User-Agent": "BB_EXL_FastProbe"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if resp.status == 200:
                 data = json.loads(resp.read().decode())
-                if data.get("status") != "healthy":
-                    return False
-            else:
-                return False
+                return data.get("status") == "healthy"
     except Exception:
-        return False
-
-    # 2. Frontend Nginx
-    try:
-        req = urllib.request.Request(FRONTEND_URL, headers={"User-Agent": "BB_EXL_FastProbe"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status != 200:
-                return False
-    except Exception:
-        return False
-
-    return True
-
-def check_docker_installed() -> bool:
-    """Verify Docker CLI and Docker Compose are installed."""
-    if not shutil.which("docker"):
-        log_error("Docker is not found in system PATH.")
-        show_message_box(
-            "Docker Required",
-            "Docker is not installed or not in your system PATH.\n\n"
-            "Please install Docker Desktop for Windows to run BB_EXL:\n"
-            "https://www.docker.com/products/docker-desktop/",
-            0x10
-        )
-        return False
-
-    try:
-        res = run_cmd(["docker", "compose", "version"], capture_output=True, text=True, timeout=5)
-        return res.returncode == 0
-    except Exception as e:
-        log_error(f"Error checking Docker Compose: {e}")
-        return False
-
-def check_docker_running() -> bool:
-    """Verify Docker daemon is responsive."""
-    try:
-        res = run_cmd(["docker", "info"], capture_output=True, text=True, timeout=3)
-        return res.returncode == 0
-    except Exception:
-        return False
-
-def ensure_docker_daemon(max_wait_seconds: int = 45) -> bool:
-    """Ensure Docker daemon is running; start Docker Desktop if stopped."""
-    if check_docker_running():
-        log_success("Docker daemon is responsive.")
-        return True
-
-    log_warn("Docker daemon is not responsive. Attempting to start Docker Desktop...")
-    desktop_exe = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Docker" / "Docker" / "Docker Desktop.exe"
-    if desktop_exe.exists():
-        try:
-            popen_cmd([str(desktop_exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            log_info("Launched Docker Desktop. Waiting for engine to initialize...")
-        except Exception as e:
-            log_warn(f"Could not automatically launch Docker Desktop: {e}")
-    else:
-        log_info("Please launch Docker Desktop from your Start Menu.")
-
-    start_time = time.time()
-    # Fast polling loop (0.5s intervals instead of 3s)
-    while time.time() - start_time < max_wait_seconds:
-        time.sleep(0.5)
-        if check_docker_running():
-            log_success(f"Docker daemon is now active ({time.time() - start_time:.1f}s).")
-            return True
-
-    log_error("Docker daemon timed out. Please verify Docker Desktop is running and retry.")
-    show_message_box(
-        "Docker Not Running",
-        "Docker daemon could not be reached.\n\n"
-        "Please ensure Docker Desktop is running, wait for it to report 'Engine Running', and launch BB_EXL again.",
-        0x10
-    )
+        pass
     return False
 
-def check_port_conflicts() -> bool:
-    """Check required ports without killing any conflicting processes."""
+def check_postgres_reachable(host: str = "127.0.0.1", port: int = 5432, timeout: float = 1.5) -> bool:
+    """Test TCP socket connection to PostgreSQL server."""
     try:
-        res = run_cmd(
-            ["docker", "compose", "-p", bb_exl_paths.COMPOSE_PROJECT_NAME, "ps", "--format", "json"],
-            cwd=str(bb_exl_paths.get_app_dir()),
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
-        if res.returncode == 0 and res.stdout.strip():
+        with socket.create_connection((host, port), timeout=timeout):
             return True
     except Exception:
-        pass
-
-    ports = [("Frontend", 3000), ("FastAPI Backend", 8000), ("PostgreSQL", 5432)]
-    conflicts = []
-    for service, port in ports:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.settimeout(0.3)
-            result = s.connect_ex(("127.0.0.1", port))
-            if result == 0:
-                conflicts.append((service, port))
-
-    if conflicts:
-        try:
-            res = run_cmd(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True, timeout=3)
-            running_names = res.stdout.split()
-            if any("bb_exl" in n for n in running_names):
-                return True
-        except Exception:
-            pass
-
-        conflict_msg = "\n".join([f"  - Port {p} ({s})" for s, p in conflicts])
-        log_warn(f"Required ports are in use:\n{conflict_msg}")
-
-    return True
-
-def start_services() -> bool:
-    """
-    Start project containers via Docker Compose with explicit project name bb_excel.
-    Uses --no-build to eliminate redundant build scans when images exist.
-    """
-    app_dir = bb_exl_paths.get_app_dir()
-    env_file = bb_exl_paths.resolve_active_env_file()
-    compose_file = bb_exl_paths.get_compose_file()
-
-    log_info("Starting ERP containers (PostgreSQL, FastAPI Backend, React Frontend)...")
-    # First attempt: fast up without build
-    cmd_fast = [
-        "docker", "compose",
-        "-p", bb_exl_paths.COMPOSE_PROJECT_NAME,
-        "-f", str(compose_file),
-        "--env-file", str(env_file),
-        "up", "-d", "--no-build"
-    ]
-    res = run_cmd(cmd_fast, cwd=str(app_dir), capture_output=True, text=True, timeout=120)
-    if res.returncode == 0:
-        log_success("Containers started (reusing existing images).")
-        return True
-
-    # Fallback to standard up if images need building
-    log_warn("Images need building; falling back to standard compose up...")
-    cmd_std = [
-        "docker", "compose",
-        "-p", bb_exl_paths.COMPOSE_PROJECT_NAME,
-        "-f", str(compose_file),
-        "--env-file", str(env_file),
-        "up", "-d"
-    ]
-    res_std = run_cmd(cmd_std, cwd=str(app_dir), capture_output=True, text=True, timeout=180)
-    if res_std.returncode != 0:
-        err = res_std.stderr.strip() or res_std.stdout.strip()
-        log_error(f"docker compose up failed:\n{err}")
-        show_message_box("Container Startup Failed", f"Failed to start ERP containers:\n\n{err[:400]}", 0x10)
         return False
 
-    log_success("Containers started.")
+def check_and_start_postgres_service() -> bool:
+    """
+    If PostgreSQL is unreachable, inspect Windows services and attempt to start
+    a stopped PostgreSQL service if one is installed.
+    """
+    if sys.platform != "win32":
+        return False
+
+    log_warn("PostgreSQL is not responding on 127.0.0.1:5432. Inspecting Windows services...")
+    try:
+        ps_cmd = (
+            "Get-Service | Where-Object { $_.Name -like '*postgres*' -or $_.DisplayName -like '*postgres*' } "
+            "| Select-Object -Property Name, Status | ConvertTo-Json"
+        )
+        res = run_cmd(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=5)
+        if res.returncode == 0 and res.stdout.strip():
+            raw = res.stdout.strip()
+            services = json.loads(raw) if raw.startswith("[") else [json.loads(raw)]
+            for svc in services:
+                name = svc.get("Name")
+                status = svc.get("Status")
+                # 4 corresponds to Running in .NET ServiceControllerStatus
+                if status != 4 and status != "Running":
+                    log_info(f"Attempting to start stopped PostgreSQL service '{name}'...")
+                    start_res = run_cmd(["powershell", "-NoProfile", "-Command", f"Start-Service -Name '{name}'"], timeout=10)
+                    if start_res.returncode == 0:
+                        time.sleep(1.0)
+                        if check_postgres_reachable():
+                            log_success(f"PostgreSQL service '{name}' started successfully.")
+                            return True
+    except Exception as e:
+        log_warn(f"Service check query returned: {e}")
+
+    return False
+
+def ensure_postgres_readiness() -> bool:
+    """
+    Verify PostgreSQL is reachable. If not, inspect services or display a
+    helpful guided setup dialog.
+    """
+    if check_postgres_reachable():
+        log_success("PostgreSQL server is reachable on 127.0.0.1:5432.")
+        return True
+
+    # Try starting existing stopped service
+    if check_and_start_postgres_service():
+        return True
+
+    # Missing or unreachable
+    log_error("Native PostgreSQL is not reachable on 127.0.0.1:5432.")
+    msg = (
+        "PostgreSQL is not running on 127.0.0.1:5432.\n\n"
+        "BB_EXL ERP requires PostgreSQL 16 (or 14-17) running natively on your laptop.\n\n"
+        "To resolve this:\n"
+        "1. Install PostgreSQL 16 for Windows:\n"
+        "   https://www.postgresql.org/download/windows/\n\n"
+        "2. If already installed, open Windows Services (services.msc) and start the PostgreSQL service.\n\n"
+        "3. Once started, launch BB_EXL again."
+    )
+    show_message_box("PostgreSQL Required", msg, 0x10)
+    return False
+
+def ensure_application_database() -> bool:
+    """
+    Verify the application database exists; create it automatically if authorized
+    and missing.
+    """
+    try:
+        from app.core.config import settings
+        import psycopg2
+        
+        # Test connection directly to configured target database
+        try:
+            conn = psycopg2.connect(
+                host=settings.DB_HOST,
+                port=settings.DB_PORT,
+                dbname=settings.DB_NAME,
+                user=settings.DB_USER,
+                password=os.getenv("DB_PASSWORD", "postgres"),
+                connect_timeout=3
+            )
+            conn.close()
+            return True
+        except psycopg2.OperationalError as e_conn:
+            # If target database doesn't exist, connect to postgres maintenance db and create it
+            if "does not exist" in str(e_conn) or "database" in str(e_conn):
+                log_info(f"Target database '{settings.DB_NAME}' not found. Attempting automatic creation...")
+                conn_maint = psycopg2.connect(
+                    host=settings.DB_HOST,
+                    port=settings.DB_PORT,
+                    dbname="postgres",
+                    user=settings.DB_USER,
+                    password=os.getenv("DB_PASSWORD", "postgres"),
+                    connect_timeout=3
+                )
+                conn_maint.autocommit = True
+                cur = conn_maint.cursor()
+                cur.execute(f"CREATE DATABASE {settings.DB_NAME} ENCODING 'UTF8';")
+                conn_maint.close()
+                log_success(f"Created application database '{settings.DB_NAME}'.")
+                return True
+            else:
+                log_warn(f"Database connection note: {e_conn}")
+                return True
+    except Exception as e:
+        log_warn(f"Database readiness notice: {e}")
+        return True
+
+WIN32_DETACHED = (subprocess.CREATE_NO_WINDOW | 0x00000008 | 0x00000200) if sys.platform == "win32" else 0
+
+def start_backend_process() -> bool:
+    """Launch the FastAPI backend process in the background with tracked PID."""
+    log_info("Starting BB_EXL FastAPI backend server...")
+    backend_log = bb_exl_paths.get_backend_log_file()
+    backend_log.parent.mkdir(parents=True, exist_ok=True)
+    log_out = open(backend_log, "a", encoding="utf-8", errors="replace")
+
+    if bb_exl_paths.is_frozen():
+        cmd = [str(sys.executable), "--serve"]
+    else:
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--serve"]
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=log_out,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        creationflags=WIN32_DETACHED
+    )
+    pid_file = bb_exl_paths.get_backend_pid_file()
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_file.write_text(str(proc.pid), encoding="utf-8")
+    log_info(f"Backend process spawned (PID: {proc.pid}).")
     return True
 
-def wait_for_readiness(timeout_seconds: int = 60, profiler: StartupProfiler = None) -> bool:
-    """
-    Poll backend health check and frontend URL until healthy.
-    Optimized: 250ms polling loop with 400ms timeout for sub-second responsiveness.
-    """
-    log_info(f"Waiting for services to become healthy (timeout: {timeout_seconds}s)...")
+def wait_for_backend_health(timeout_seconds: int = 30) -> bool:
+    """Poll backend health check until healthy."""
+    log_info(f"Waiting for backend health on port {DEFAULT_PORT}...")
     start_time = time.time()
-    backend_ready = False
-    frontend_ready = False
-    backend_duration = 0.0
-    frontend_duration = 0.0
-
     while time.time() - start_time < timeout_seconds:
-        elapsed = time.time() - start_time
-
-        # 1. Backend Health Check
-        if not backend_ready:
-            try:
-                req = urllib.request.Request(BACKEND_HEALTH_URL, headers={"User-Agent": "BB_EXL_Launcher"})
-                with urllib.request.urlopen(req, timeout=0.4) as response:
-                    if response.status == 200:
-                        data = json.loads(response.read().decode())
-                        if data.get("status") == "healthy":
-                            backend_ready = True
-                            backend_duration = elapsed
-            except Exception:
-                pass
-
-        # 2. Frontend Nginx Check
-        if not frontend_ready:
-            try:
-                req = urllib.request.Request(FRONTEND_URL, headers={"User-Agent": "BB_EXL_Launcher"})
-                with urllib.request.urlopen(req, timeout=0.4) as response:
-                    if response.status == 200:
-                        frontend_ready = True
-                        frontend_duration = elapsed
-            except Exception:
-                pass
-
-        if backend_ready and frontend_ready:
-            log_success(f"PostgreSQL Database:  CONNECTED & READY ({backend_duration:.2f}s)")
-            log_success(f"FastAPI Backend:       HEALTHY ({backend_duration:.2f}s)")
-            log_success(f"React Nginx Frontend:  READY ({frontend_duration:.2f}s)")
+        if probe_backend_healthy(timeout=0.3):
+            elapsed = time.time() - start_time
+            log_success(f"Backend is HEALTHY and serving ERP ({elapsed:.2f}s).")
             return True
-
         time.sleep(0.25)
 
-    log_error("Health check timed out. Displaying service diagnostics:")
-    try:
-        res = run_cmd(
-            ["docker", "compose", "-p", bb_exl_paths.COMPOSE_PROJECT_NAME, "logs", "--tail=30"],
-            cwd=str(bb_exl_paths.get_app_dir()),
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-        if sys.stdout and not sys.stdout.closed:
-            print(res.stdout)
-    except Exception:
-        pass
+    log_error("Backend health check timed out.")
     show_message_box(
-        "Services Timed Out",
-        f"BB_EXL services failed to become healthy within {timeout_seconds} seconds.\n\n"
-        "Check %LOCALAPPDATA%\\BB_EXL\\logs\\launcher.log for diagnostics.",
+        "Startup Timed Out",
+        f"BB_EXL backend failed to start within {timeout_seconds} seconds.\n\n"
+        "Check %LOCALAPPDATA%\\BB_EXL\\logs\\backend.log for details.",
         0x10
     )
     return False
@@ -564,46 +535,39 @@ def open_desktop_window(mode: str = "auto") -> int:
     return 0
 
 def stop_services():
-    """Cleanly stop ERP services without deleting volumes or user records."""
-    log_info("Stopping BB_EXL containers cleanly...")
-    app_dir = bb_exl_paths.get_app_dir()
-    compose_file = bb_exl_paths.get_compose_file()
+    """Cleanly stop the BB_EXL backend process using tracked PID."""
+    pid_file = bb_exl_paths.get_backend_pid_file()
+    if not pid_file.exists():
+        log_info("No backend PID tracking file found. Backend is not running.")
+        return
 
-    cmd = [
-        "docker", "compose",
-        "-p", bb_exl_paths.COMPOSE_PROJECT_NAME,
-        "-f", str(compose_file),
-        "stop"
-    ]
     try:
-        res = run_cmd(cmd, cwd=str(app_dir), capture_output=True, text=True, timeout=30)
-        if res.returncode == 0:
-            log_success("Services stopped safely. PostgreSQL volume preserved intact.")
+        pid_str = pid_file.read_text(encoding="utf-8").strip()
+        pid = int(pid_str)
+        log_info(f"Stopping BB_EXL backend process (PID: {pid})...")
+        if sys.platform == "win32":
+            run_cmd(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
         else:
-            log_warn(f"Stop command returned non-zero code:\n{res.stderr.strip()}")
+            os.kill(pid, 15)
+        pid_file.unlink(missing_ok=True)
+        log_success("Backend stopped cleanly.")
     except Exception as e:
-        log_error(f"Error stopping services: {e}")
+        log_warn(f"Could not cleanly stop backend PID: {e}")
+        pid_file.unlink(missing_ok=True)
 
 def get_status_report() -> int:
-    """Check and display status of Docker containers and health endpoints."""
-    app_dir = bb_exl_paths.get_app_dir()
+    """Report health and database statistics for CLI status command."""
     print_banner()
-    log_info("Checking BB_EXL Service Status...")
+    log_info("Checking BB_EXL System Status...")
 
-    try:
-        res = run_cmd(
-            ["docker", "compose", "-p", bb_exl_paths.COMPOSE_PROJECT_NAME, "ps"],
-            cwd=str(app_dir),
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-        if sys.stdout and not sys.stdout.closed:
-            print("\n--- Container Status ---")
-            print(res.stdout if res.stdout.strip() else "No containers found or running.")
-    except Exception as e:
-        log_error(f"Could not inspect containers: {e}")
+    # 1. PostgreSQL Status
+    pg_ok = check_postgres_reachable()
+    if pg_ok:
+        log_success("PostgreSQL Server: Reachable on 127.0.0.1:5432")
+    else:
+        log_error("PostgreSQL Server: Unreachable on 127.0.0.1:5432")
 
+    # 2. Backend Status
     backend_ok = False
     try:
         req = urllib.request.Request(BACKEND_HEALTH_URL, headers={"User-Agent": "BB_EXL_Status"})
@@ -615,55 +579,91 @@ def get_status_report() -> int:
     except Exception as e:
         log_warn(f"Backend API: Unreachable ({e})")
 
+    # 3. Frontend Status
     frontend_ok = False
     try:
         req = urllib.request.Request(FRONTEND_URL, headers={"User-Agent": "BB_EXL_Status"})
         with urllib.request.urlopen(req, timeout=2) as resp:
             if resp.status == 200:
-                log_success("Frontend Nginx: Healthy (http://localhost:3000)")
+                log_success(f"Frontend Static App: Healthy ({FRONTEND_URL})")
                 frontend_ok = True
     except Exception as e:
-        log_warn(f"Frontend Nginx: Unreachable ({e})")
+        log_warn(f"Frontend Static App: Unreachable ({e})")
 
-    return 0 if (backend_ok and frontend_ok) else 1
+    # 4. Table Statistics (if connected)
+    if pg_ok and backend_ok:
+        try:
+            from app.db.session import engine
+            from sqlalchemy import text
+            with engine.connect() as conn:
+                for tbl in ["customers", "products", "invoices"]:
+                    cnt = conn.execute(text(f"SELECT count(*) FROM {tbl}")).scalar()
+                    print(f"  • {tbl.capitalize():<12}: {cnt} records")
+        except Exception:
+            pass
+
+    return 0 if (pg_ok and backend_ok and frontend_ok) else 1
+
+def run_backend_server():
+    """Execution target for --serve flag: runs the Uvicorn FastAPI server."""
+    from app.core.config import settings
+    import uvicorn
+    from app.main import app
+
+    pid_file = bb_exl_paths.get_backend_pid_file()
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
+
+    uvicorn.run(
+        app,
+        host=settings.HOST,
+        port=settings.PORT,
+        log_level="info",
+        access_log=True
+    )
 
 def main():
     attach_to_parent_console()
 
     parser = argparse.ArgumentParser(
         prog="BB_EXL.exe",
-        description="BB_EXL — Sri Laxmi Gayatri Traders Desktop ERP Launcher (Optimized)",
-        epilog="Zero data loss: never uses 'docker compose down -v'. Database is safely preserved."
+        description="BB_EXL — Sri Laxmi Gayatri Traders Desktop ERP Launcher (Native Windows)",
+        epilog="Runs natively without Docker Desktop. Preserves all invoices, customers, and catalog items safely."
     )
-    parser.add_argument("--window-only", action="store_true", help="Launch desktop window only without managing Docker")
-    parser.add_argument("--no-window", action="store_true", help="Start background services only without opening window")
-    parser.add_argument("--stop", action="store_true", help="Stop running BB_EXL services cleanly")
-    parser.add_argument("--status", action="store_true", help="Report database, backend, and frontend health")
-    parser.add_argument("--mode", choices=["auto", "edge", "webview", "browser"], default="auto", help="Window rendering mode (default: auto)")
-    parser.add_argument("--timeout", type=int, default=60, help="Startup timeout in seconds (default: 60)")
+    parser.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--window-only", action="store_true", help="Launch desktop window only without starting backend")
+    parser.add_argument("--no-window", action="store_true", help="Start background backend only without opening window")
+    parser.add_argument("--stop", action="store_true", help="Stop running BB_EXL backend process cleanly")
+    parser.add_argument("--status", action="store_true", help="Report PostgreSQL and backend health status")
+    parser.add_argument("--mode", choices=["auto", "edge", "browser"], default="auto", help="Window rendering mode (default: auto)")
+    parser.add_argument("--timeout", type=int, default=30, help="Startup timeout in seconds (default: 30)")
     args = parser.parse_args()
 
-    # 1. Standalone Stop Command
+    # 1. Internal Server Flag
+    if args.serve:
+        run_backend_server()
+        sys.exit(0)
+
+    # 2. Standalone Stop Command
     if args.stop:
         print_banner()
         stop_services()
         sys.exit(0)
 
-    # 2. Standalone Status Command
+    # 3. Standalone Status Command
     if args.status:
         ret = get_status_report()
         sys.exit(ret)
 
-    # 3. Window Only Mode
+    # 4. Window Only Mode
     if args.window_only:
         print_banner()
         open_desktop_window(mode=args.mode)
         sys.exit(0)
 
-    # 4. Single-Instance Protection & Window Reuse
+    # 5. Single-Instance Protection & Window Reuse
     lock = SingleInstanceLock()
     if not lock.acquire():
-        # Another instance is already running; reactivate existing window
         logging.info("Secondary launch detected. Activating existing application window...")
         activated = activate_existing_window()
         if not activated:
@@ -674,11 +674,11 @@ def main():
     profiler.start_phase("1_init_and_env")
     ensure_env_file()
 
-    # 5. Fast-Path Warm Health Check:
-    # If containers are already healthy, reuse immediately in <0.5s!
+    # 6. Fast-Path Warm Health Check:
+    # If backend is already healthy, reuse immediately (<0.5s)!
     profiler.start_phase("2_warm_probe")
-    if probe_services_healthy(timeout=0.3):
-        log_success("All BB_EXL services are already healthy! Reusing existing containers immediately.")
+    if probe_backend_healthy(timeout=0.3):
+        log_success("BB_EXL backend is already active! Reusing immediately.")
         profiler.end_phase()
         profiler.write_report()
         if sys.stdout and not sys.stdout.closed:
@@ -693,34 +693,30 @@ def main():
             choice = show_message_box(
                 "BB_EXL — Close ERP",
                 "The BB_EXL application window was closed.\n\n"
-                "Would you like to stop the background ERP services now?\n\n"
-                "• Click 'Yes' to stop containers and free system resources.\n"
-                "• Click 'No' to keep services running in the background for instant access.",
+                "Would you like to stop the background ERP backend now?\n\n"
+                "• Click 'Yes' to stop the backend and free system memory.\n"
+                "• Click 'No' to keep the backend running in the background for instant access.",
                 0x04 | 0x20  # MB_YESNO | MB_ICONQUESTION
             )
             if choice == 6:
                 stop_services()
             else:
-                log_info("Services left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
+                log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
         return
 
-    # 6. Cold Startup Path (Services not yet healthy)
-    profiler.start_phase("3_docker_daemon_check")
-    if not check_docker_installed():
+    # 7. Cold Startup Path
+    profiler.start_phase("3_postgres_readiness")
+    if not ensure_postgres_readiness():
         sys.exit(1)
 
-    if not ensure_docker_daemon():
-        sys.exit(1)
+    profiler.start_phase("4_database_init")
+    ensure_application_database()
 
-    profiler.start_phase("4_port_conflict_check")
-    check_port_conflicts()
+    profiler.start_phase("5_start_backend")
+    start_backend_process()
 
-    profiler.start_phase("5_compose_start")
-    if not start_services():
-        sys.exit(1)
-
-    profiler.start_phase("6_wait_readiness")
-    if not wait_for_readiness(timeout_seconds=args.timeout, profiler=profiler):
+    profiler.start_phase("6_wait_backend_health")
+    if not wait_for_backend_health(timeout_seconds=args.timeout):
         sys.exit(1)
 
     profiler.end_phase()
@@ -737,17 +733,17 @@ def main():
         choice = show_message_box(
             "BB_EXL — Close ERP",
             "The BB_EXL application window was closed.\n\n"
-            "Would you like to stop the background ERP services now?\n\n"
-            "• Click 'Yes' to stop containers and free system resources.\n"
-            "• Click 'No' to keep services running in the background for instant access.",
+            "Would you like to stop the background ERP backend now?\n\n"
+            "• Click 'Yes' to stop the backend and free system memory.\n"
+            "• Click 'No' to keep the backend running in the background for instant access.",
             0x04 | 0x20  # MB_YESNO | MB_ICONQUESTION
         )
         if choice == 6:
             stop_services()
         else:
-            log_info("Services left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
+            log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
     else:
-        log_success("Services started in background mode.")
+        log_success("Backend started in background mode.")
         return
 
 if __name__ == "__main__":

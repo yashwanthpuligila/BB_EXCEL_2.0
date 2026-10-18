@@ -28,6 +28,8 @@ export const authApi = {
   listUsers: () => api.get<User[]>('/auth/users').then((res) => res.data),
   inviteUser: (email: string, role: string) =>
     api.post('/auth/invite', { email, role }).then((res) => res.data),
+  getAuthConfig: () =>
+    api.get<{ google_client_id: string }>('/auth/config').then((res) => res.data),
 }
 
 // Dashboard API

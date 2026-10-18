@@ -59,14 +59,19 @@ export const LoginPage: React.FC = () => {
           <div>
             {/* Brand Logo Header */}
             <div className="flex items-center gap-3">
-              <div className="w-7 h-7 rounded-[8px] bg-[#2F66F6] flex flex-col items-center justify-center gap-[2.5px] shadow-sm">
-                <span className="w-3.5 h-[1.8px] bg-white rounded-full"></span>
-                <span className="w-3.5 h-[1.8px] bg-white rounded-full"></span>
-                <span className="w-2.5 h-[1.8px] bg-white rounded-full mr-1"></span>
+              <img
+                src="/logo.png"
+                alt="BB_EXCEL"
+                className="w-11 h-11 rounded-xl object-contain shadow-sm border border-slate-100 flex-shrink-0"
+              />
+              <div className="flex flex-col">
+                <span className="font-extrabold text-[17px] text-[#111827] tracking-tight leading-none">
+                  BB_EXCEL
+                </span>
+                <span className="text-[11px] font-medium text-[#6B7280] tracking-tight mt-1">
+                  Sri Laxmi Gayatri Traders
+                </span>
               </div>
-              <span className="font-bold text-[16px] text-[#111827] tracking-tight">
-                Sri Laxmi Gayatri
-              </span>
             </div>
 
             {/* Title & Subtitle */}

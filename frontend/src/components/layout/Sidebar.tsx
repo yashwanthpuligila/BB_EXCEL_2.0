@@ -76,14 +76,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Brand Header */}
         <div className="flex items-center justify-between pb-5 pt-1 flex-shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-[8px] bg-[#2F66F6] flex flex-col items-center justify-center gap-[2.5px] shadow-sm">
-              <span className="w-3.5 h-[1.8px] bg-white rounded-full"></span>
-              <span className="w-3.5 h-[1.8px] bg-white rounded-full"></span>
-              <span className="w-2.5 h-[1.8px] bg-white rounded-full mr-1"></span>
+            <img
+              src="/logo.png"
+              alt="BB_EXCEL"
+              className="w-8 h-8 rounded-lg object-contain shadow-sm border border-slate-100 flex-shrink-0"
+            />
+            <div className="flex flex-col min-w-0">
+              <span className="font-bold text-[14px] text-[#111827] tracking-tight leading-none">
+                BB_EXCEL
+              </span>
+              <span className="text-[10px] text-[#6B7280] font-medium tracking-tight truncate max-w-[125px] mt-0.5">
+                Sri Laxmi Gayatri
+              </span>
             </div>
-            <span className="font-bold text-[15px] text-[#111827] tracking-tight">
-              Sri Laxmi Gayatri
-            </span>
           </div>
           <div className="w-4 h-4 rounded-[4px] border border-[#9CA3AF] flex items-center justify-center cursor-pointer hover:border-[#2F66F6] transition-colors">
             <div className="w-1.5 h-1.5 rounded-[1px] bg-[#2F66F6]/40"></div>

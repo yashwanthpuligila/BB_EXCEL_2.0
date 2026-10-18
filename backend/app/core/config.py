@@ -1,43 +1,115 @@
 import os
-import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings
 
-def get_default_db_url() -> str:
-    # Check if DATABASE_URL is explicitly set
+def resolve_active_env_file() -> str | None:
+    """Find the active .env file from user AppData, executable dir, or project root."""
+    appdata = os.environ.get("LOCALAPPDATA")
+    if appdata:
+        user_env = Path(appdata) / "BB_EXL" / ".env"
+        if user_env.exists():
+            return str(user_env)
+
+    if getattr(sys, "frozen", False):
+        exe_env = Path(sys.executable).resolve().parent / ".env"
+        if exe_env.exists():
+            return str(exe_env)
+
+    # Repository root or backend .env
+    base_dir = Path(__file__).resolve().parent.parent.parent.parent
+    root_env = base_dir / ".env"
+    if root_env.exists():
+        return str(root_env)
+
+    backend_env = Path(__file__).resolve().parent.parent.parent / ".env"
+    if backend_env.exists():
+        return str(backend_env)
+
+    return None
+
+def build_db_url() -> str:
+    """
+    Construct PostgreSQL database URL.
+    Prefers explicit DATABASE_URL if present, otherwise constructs safely
+    from discrete connection parameters defaulting to loopback (127.0.0.1:5432).
+    """
     env_url = os.getenv("DATABASE_URL")
     if env_url:
         return env_url
 
-    return "postgresql://postgres:postgres@localhost:5432/bb_exl"
+    host = os.getenv("DB_HOST", "127.0.0.1")
+    port = os.getenv("DB_PORT", "5432")
+    name = os.getenv("DB_NAME", "bb_exl")
+    user = os.getenv("DB_USER", "postgres")
+    password = os.getenv("DB_PASSWORD", "postgres")
+
+    encoded_user = urllib.parse.quote_plus(user)
+    encoded_pass = urllib.parse.quote_plus(password)
+
+    return f"postgresql://{encoded_user}:{encoded_pass}@{host}:{port}/{name}"
+
+def resolve_frontend_dist() -> Path:
+    """Resolve directory containing compiled React production assets."""
+    env_dist = os.getenv("FRONTEND_DIST_DIR")
+    if env_dist and Path(env_dist).exists():
+        return Path(env_dist).resolve()
+
+    if getattr(sys, "frozen", False):
+        exe_dist = Path(sys.executable).resolve().parent / "frontend" / "dist"
+        if exe_dist.exists():
+            return exe_dist
+        exe_dist2 = Path(sys.executable).resolve().parent / "dist"
+        if exe_dist2.exists():
+            return exe_dist2
+
+    root_dist = Path(__file__).resolve().parent.parent.parent.parent / "frontend" / "dist"
+    return root_dist.resolve()
+
+active_env_path = resolve_active_env_file()
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "BB_EXL — Sri Laxmi Gayatri Traders"
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api"
-    
-    DATABASE_URL: str = get_default_db_url()
-    
+
+    HOST: str = os.getenv("HOST", "127.0.0.1")
+    PORT: int = int(os.getenv("PORT", os.getenv("BACKEND_PORT", "8000")))
+
+    DB_HOST: str = os.getenv("DB_HOST", "127.0.0.1")
+    DB_PORT: int = int(os.getenv("DB_PORT", "5432"))
+    DB_NAME: str = os.getenv("DB_NAME", "bb_exl")
+    DB_USER: str = os.getenv("DB_USER", "postgres")
+
+    DATABASE_URL: str = build_db_url()
+
+    FRONTEND_DIST_DIR: Path = resolve_frontend_dist()
+
     SECRET_KEY: str = os.getenv("SECRET_KEY", "bb_exl_super_secret_production_key_2026_sri_laxmi_gayatri_traders")
     ALGORITHM: str = "HS256"
     SESSION_COOKIE_NAME: str = "bb_exl_session"
     SESSION_EXPIRE_DAYS: int = 30
-    
+
     GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
     GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
-    
+
     INITIAL_ADMIN_EMAIL: str = os.getenv("INITIAL_ADMIN_EMAIL", "admin@srilaxmigayatritraders.com")
     INITIAL_ADMIN_PASSWORD: str = os.getenv("INITIAL_ADMIN_PASSWORD", "admin123")
-    
+
     CORS_ORIGINS: List[str] = [
         "http://localhost:3000",
         "http://localhost:5173",
+        "http://localhost:8000",
         "http://127.0.0.1:3000",
         "http://127.0.0.1:5173",
+        "http://127.0.0.1:8000",
     ]
 
     class Config:
-        env_file = ".env"
+        env_file = active_env_path if active_env_path else ".env"
         extra = "allow"
 
 settings = Settings()
+
