@@ -12,6 +12,8 @@ from app.models.invoice import Invoice, InvoiceItem, InvoiceType, InvoiceStatus
 from app.models.customer import Customer
 from app.models.product import Product
 from app.models.settings import BusinessSettings
+from app.models.payment import Payment
+from app.models.audit import InvoiceAuditLog
 from app.services.invoice_service import (
     generate_invoice_number,
     calculate_invoice_totals,
@@ -24,7 +26,8 @@ from app.schemas.invoice import (
     InvoiceUpdate,
     InvoiceResponse,
     InvoiceDetailResponse,
-    InvoiceItemResponse
+    InvoiceItemResponse,
+    BulkDeleteRequest
 )
 
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
@@ -502,6 +505,24 @@ async def cancel_invoice(
 
     return await get_invoice_details(invoice_id, db, current_user)
 
+@router.post("/bulk-delete")
+async def bulk_delete_invoices(
+    req: BulkDeleteRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_staff)]
+):
+    deleted_count = 0
+    for inv_id in req.invoice_ids:
+        inv = db.query(Invoice).filter(Invoice.id == inv_id).first()
+        if inv:
+            db.query(Payment).filter(Payment.invoice_id == inv.id).delete(synchronize_session=False)
+            db.query(InvoiceAuditLog).filter(InvoiceAuditLog.invoice_id == inv.id).delete(synchronize_session=False)
+            db.query(InvoiceItem).filter(InvoiceItem.invoice_id == inv.id).delete(synchronize_session=False)
+            db.delete(inv)
+            deleted_count += 1
+    db.commit()
+    return {"message": f"Successfully deleted {deleted_count} invoice(s).", "deleted_count": deleted_count}
+
 @router.delete("/{invoice_id}")
 async def delete_invoice(
     invoice_id: uuid.UUID,
@@ -512,18 +533,16 @@ async def delete_invoice(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
-    # Finalized invoices must not be silently deleted per business requirement
-    if invoice.status in [InvoiceStatus.ISSUED, InvoiceStatus.PAID, InvoiceStatus.PARTIALLY_PAID]:
-        # Cancel instead of deleting to maintain financial ledger integrity
-        invoice.status = InvoiceStatus.CANCELLED
-        log_invoice_action(db, invoice.id, "CANCELLED_ON_DELETE_REQUEST", current_user.id)
-        db.commit()
-        return {"message": "Finalized invoice has been safely marked as CANCELLED to preserve audit trail."}
+    inv_num = invoice.invoice_number
 
-    # Drafts can be deleted
+    # Clean up dependent child records safely to prevent foreign key constraint violations
+    db.query(Payment).filter(Payment.invoice_id == invoice.id).delete(synchronize_session=False)
+    db.query(InvoiceAuditLog).filter(InvoiceAuditLog.invoice_id == invoice.id).delete(synchronize_session=False)
+    db.query(InvoiceItem).filter(InvoiceItem.invoice_id == invoice.id).delete(synchronize_session=False)
+
     db.delete(invoice)
     db.commit()
-    return {"message": "Draft invoice deleted successfully."}
+    return {"message": f"Invoice {inv_num} deleted successfully.", "id": str(invoice_id)}
 
 @router.get("/{invoice_id}/pdf")
 async def download_invoice_pdf(

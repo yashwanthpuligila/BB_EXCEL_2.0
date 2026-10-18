@@ -62,16 +62,31 @@ export const InvoicesPage: React.FC = () => {
     queryFn: () => customersApi.list(),
   })
 
-  // Cancel/delete invoice mutation
-  const cancelMutation = useMutation({
-    mutationFn: invoicesApi.delete,
+  // Delete invoice mutation
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => invoicesApi.delete(id),
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] })
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success(data.message || 'Invoice cancelled.')
+      toast.success(data?.message || 'Invoice deleted successfully.')
+      setSelectedInvoiceIds((prev) => prev.filter((id) => id !== data?.id))
     },
     onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to cancel invoice.')
+      toast.error(err.response?.data?.detail || 'Failed to delete invoice.')
+    },
+  })
+
+  // Bulk delete mutation
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: string[]) => invoicesApi.bulkDelete(ids),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
+      toast.success(data?.message || 'Selected invoices deleted successfully.')
+      setSelectedInvoiceIds([])
+    },
+    onError: (err: any) => {
+      toast.error(err.response?.data?.detail || 'Failed to delete selected invoices.')
     },
   })
 
@@ -399,15 +414,15 @@ export const InvoicesPage: React.FC = () => {
                           <Download className="w-3.5 h-3.5" />
                         </button>
 
-                        {/* 5. Cancel / Delete */}
+                        {/* 5. Delete Invoice */}
                         <button
                           onClick={() => {
-                            if (confirm(`Are you sure you want to cancel invoice ${inv.invoice_number}?`)) {
-                              cancelMutation.mutate(inv.id)
+                            if (confirm(`Are you sure you want to delete invoice ${inv.invoice_number}?`)) {
+                              deleteMutation.mutate(inv.id)
                             }
                           }}
                           className="w-7 h-7 rounded-[8px] bg-[#FDE7EA] hover:bg-rose-200 text-[#E11D48] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                          title="Cancel invoice"
+                          title="Delete invoice"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -439,6 +454,17 @@ export const InvoicesPage: React.FC = () => {
           >
             <Download className="w-3.5 h-3.5" />
             Download PDFs
+          </button>
+          <button
+            onClick={() => {
+              if (confirm(`Are you sure you want to delete all ${selectedInvoiceIds.length} selected invoice(s)?`)) {
+                bulkDeleteMutation.mutate(selectedInvoiceIds)
+              }
+            }}
+            className="px-4 py-1.5 rounded-full bg-rose-600 text-white text-[12px] font-semibold hover:bg-rose-700 flex items-center gap-1.5 btn-press cursor-pointer shadow-xs"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Delete ({selectedInvoiceIds.length})
           </button>
           <button
             onClick={() => setSelectedInvoiceIds([])}

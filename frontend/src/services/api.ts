@@ -73,8 +73,8 @@ export const invoicesApi = {
   create: (data: any) => api.post<Invoice>('/invoices', data).then((res) => res.data),
   update: (id: string, data: any) => api.put<Invoice>(`/invoices/${id}`, data).then((res) => res.data),
   finalize: (id: string) => api.post<Invoice>(`/invoices/${id}/finalize`).then((res) => res.data),
-  cancel: (id: string) => api.post<Invoice>(`/invoices/${id}/cancel`).then((res) => res.data),
-  delete: (id: string) => api.delete(`/invoices/${id}`).then((res) => res.data),
+  delete: (id: string) => api.delete<{ message: string; id: string }>(`/invoices/${id}`).then((res) => res.data),
+  bulkDelete: (invoice_ids: string[]) => api.post<{ message: string; deleted_count: number }>('/invoices/bulk-delete', { invoice_ids }).then((res) => res.data),
   recordPayment: (id: string, data: { amount: number; payment_mode: string; notes?: string }) =>
     api.post(`/invoices/${id}/payments`, data).then((res) => res.data),
   downloadPdfUrl: (id: string) => `/api/invoices/${id}/pdf`,

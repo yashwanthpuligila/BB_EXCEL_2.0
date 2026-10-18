@@ -56,7 +56,7 @@ class Invoice(Base):
     customer = relationship("Customer", back_populates="invoices")
     creator = relationship("User")
     items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceItem.created_at")
-    payments = relationship("Payment", back_populates="invoice")
+    payments = relationship("Payment", back_populates="invoice", cascade="all, delete-orphan")
     audit_logs = relationship("InvoiceAuditLog", back_populates="invoice", cascade="all, delete-orphan")
 
 class InvoiceItem(Base):

@@ -92,3 +92,7 @@ class InvoiceDetailResponse(InvoiceResponse):
     notes: str | None = None
     items: list[InvoiceItemResponse] = []
     payments_count: int = 0
+
+class BulkDeleteRequest(BaseModel):
+    invoice_ids: list[uuid.UUID]
+
