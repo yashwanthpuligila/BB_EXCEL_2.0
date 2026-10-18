@@ -6,6 +6,7 @@ from sqlalchemy import func
 from app.models.invoice import Invoice, InvoiceItem, InvoiceType, InvoiceStatus
 from app.models.customer import Customer
 from app.models.product import Product
+from app.models.payment import Payment
 from app.models.settings import BusinessSettings
 from app.models.audit import InvoiceAuditLog
 from app.schemas.invoice import InvoiceCreate, InvoiceItemCreate
@@ -17,11 +18,53 @@ def quantize_amount(val: Decimal | float | int) -> Decimal:
         val = Decimal(str(val))
     return val.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
 
+def generate_customer_code(db: Session) -> str:
+    """
+    Generate a guaranteed unique customer code like CUST-001, CUST-002, etc.
+    Finds the maximum numeric suffix among all existing CUST-xxx codes to prevent
+    duplicate key collisions when customers have been deleted.
+    """
+    rows = db.query(Customer.customer_code).filter(Customer.customer_code.like("CUST-%")).all()
+    max_num = 0
+    for (code,) in rows:
+        if code and code.startswith("CUST-"):
+            suffix = code[5:].strip()
+            if suffix.isdigit():
+                max_num = max(max_num, int(suffix))
+
+    seq = max_num + 1
+    new_code = f"CUST-{str(seq).zfill(3)}"
+    while db.query(Customer).filter(Customer.customer_code == new_code).first():
+        seq += 1
+        new_code = f"CUST-{str(seq).zfill(3)}"
+    return new_code
+
+def generate_payment_number(db: Session) -> str:
+    today_str = date.today().strftime('%Y%m%d')
+    prefix = f"PAY-{today_str}-"
+    rows = db.query(Payment.payment_number).filter(Payment.payment_number.like(f"{prefix}%")).all()
+    max_num = 0
+    for (num_str,) in rows:
+        if num_str and num_str.startswith(prefix):
+            suffix = num_str[len(prefix):].strip()
+            if suffix.isdigit():
+                max_num = max(max_num, int(suffix))
+    seq = max_num + 1
+    new_num = f"{prefix}{str(seq).zfill(3)}"
+    while db.query(Payment).filter(Payment.payment_number == new_num).first():
+        seq += 1
+        new_num = f"{prefix}{str(seq).zfill(3)}"
+    return new_num
+
 def generate_invoice_number(db: Session, prefix: str = "INV") -> str:
     today_str = datetime.now().strftime("%Y%m%d-%H%M%S")
     count_today = db.query(func.count(Invoice.id)).scalar() or 0
-    seq = str(count_today + 1).zfill(3)
-    return f"{prefix}-{today_str}-{seq}"
+    seq = count_today + 1
+    num = f"{prefix}-{today_str}-{str(seq).zfill(3)}"
+    while db.query(Invoice).filter(Invoice.invoice_number == num).first():
+        seq += 1
+        num = f"{prefix}-{today_str}-{str(seq).zfill(3)}"
+    return num
 
 def calculate_invoice_totals(
     customer: Customer,

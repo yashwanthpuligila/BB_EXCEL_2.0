@@ -16,6 +16,7 @@ from app.models.payment import Payment
 from app.models.audit import InvoiceAuditLog
 from app.services.invoice_service import (
     generate_invoice_number,
+    generate_customer_code,
     calculate_invoice_totals,
     log_invoice_action,
     quantize_amount
@@ -151,8 +152,7 @@ async def create_invoice(
             func.lower(Customer.name) == req.shop_name.strip().lower()
         ).first()
         if not customer:
-            count = db.query(func.count(Customer.id)).scalar() or 0
-            code = f"CUST-{str(count + 1).zfill(3)}"
+            code = generate_customer_code(db)
             area = req.area.strip() if req.area else "Wholesale"
             customer = Customer(
                 customer_code=code,
@@ -343,8 +343,7 @@ async def update_invoice(
             func.lower(Customer.name) == req.shop_name.strip().lower()
         ).first()
         if not customer:
-            count = db.query(func.count(Customer.id)).scalar() or 0
-            code = f"CUST-{str(count + 1).zfill(3)}"
+            code = generate_customer_code(db)
             area = req.area.strip() if req.area else "Wholesale"
             customer = Customer(
                 customer_code=code,

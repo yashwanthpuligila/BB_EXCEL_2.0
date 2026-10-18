@@ -161,13 +161,14 @@ def test_invoice_creation_and_gst_calculation():
     assert inv_res.status_code == 201
     inv_data = inv_res.json()
 
-    # Verify calculated totals
+    # Verify calculated totals (Zero GST wholesale invoice)
     assert inv_data["invoice_number"].startswith("INV-")
     expected_taxable = round(qty * price, 2)
-    expected_tax = round(expected_taxable * (tax_rate / 100), 2)
-    expected_grand_total = round(expected_taxable + expected_tax + 50.00, 2)
+    expected_tax = 0.00
+    expected_grand_total = round(expected_taxable + 50.00, 2)
 
     assert abs(float(inv_data["taxable_value"]) - expected_taxable) < 0.05
+    assert abs(float(inv_data["total_tax"]) - expected_tax) < 0.05
     assert abs(float(inv_data["grand_total"]) - expected_grand_total) < 0.05
 
     inv_id = inv_data["id"]
@@ -289,4 +290,59 @@ def test_invoice_edit_and_recalculation():
 
     # Clean up test invoice so test runs don't pollute live database
     delete_test_invoice(inv_id)
+
+def test_invoice_creation_new_customer_no_gst():
+    cookies = get_auth_cookies()
+
+    products = client.get("/api/products", cookies=cookies).json()
+    assert len(products) > 0
+    prod = products[0]
+
+    import time
+    unique_suffix = int(time.time() * 1000)
+    shop_name = f"sri venkatashwara {unique_suffix}"
+    area = "warangal"
+
+    invoice_payload = {
+        "shop_name": shop_name,
+        "area": area,
+        "invoice_type": "CURRENT",
+        "status": "ISSUED",
+        "extra_charges": 200.00,
+        "extra_charges_description": "Freight",
+        "notes": "Test wholesale bill",
+        "items": [
+            {
+                "product_id": prod["id"],
+                "quantity": 3,
+                "unit_price": 500.00,
+                "discount": 0.00,
+                "tax_rate": 0.00
+            }
+        ]
+    }
+
+    res = client.post("/api/invoices", json=invoice_payload, cookies=cookies)
+    assert res.status_code == 201
+    data = res.json()
+
+    # Subtotal = 3 * 500 = 1500.00
+    # Tax = 0.00
+    # Extra charges = 200.00
+    # Grand total = 1700.00
+    assert float(data["subtotal"]) == 1500.00
+    assert float(data["total_tax"]) == 0.00
+    assert float(data["extra_charges"]) == 200.00
+    assert float(data["grand_total"]) == 1700.00
+    assert data["customer_name_snapshot"] == shop_name
+
+    # Check customer was created with a valid code
+    cust_res = client.get(f"/api/customers?search={shop_name}", cookies=cookies)
+    assert cust_res.status_code == 200
+    custs = cust_res.json()
+    assert len(custs) == 1
+    assert custs[0]["customer_code"].startswith("CUST-")
+
+    # Clean up test invoice
+    delete_test_invoice(data["id"])
 

@@ -10,7 +10,7 @@ from app.core.auth import get_current_user, require_staff
 from app.models.user import User
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.payment import Payment, PaymentMode
-from app.services.invoice_service import log_invoice_action
+from app.services.invoice_service import log_invoice_action, generate_payment_number
 
 router = APIRouter(prefix="/invoices/{invoice_id}/payments", tags=["Payments"])
 
@@ -69,8 +69,7 @@ async def record_payment(
             detail=f"Payment amount (₹{req.amount:.2f}) exceeds outstanding balance (₹{invoice.balance_due:.2f})"
         )
 
-    p_count = db.query(Payment).count()
-    p_num = f"PAY-{date.today().strftime('%Y%m%d')}-{str(p_count + 1).zfill(3)}"
+    p_num = generate_payment_number(db)
 
     payment = Payment(
         payment_number=p_num,

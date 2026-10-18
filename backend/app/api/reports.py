@@ -14,6 +14,7 @@ from app.services.excel_service import (
     export_invoices_to_excel,
     preview_customers_import
 )
+from app.services.invoice_service import generate_customer_code
 
 router = APIRouter(prefix="/reports", tags=["Reports & Excel"])
 
@@ -98,8 +99,7 @@ async def import_customers_confirm(
         if existing:
             continue
 
-        count += 1
-        code = f"CUST-{str(count).zfill(3)}"
+        code = generate_customer_code(db)
         c = Customer(
             customer_code=code,
             name=name.strip(),

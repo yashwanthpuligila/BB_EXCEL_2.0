@@ -9,6 +9,7 @@ from app.core.auth import get_current_user, require_staff
 from app.models.user import User
 from app.models.customer import Customer
 from app.models.invoice import Invoice, InvoiceItem, InvoiceStatus
+from app.services.invoice_service import generate_customer_code
 from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerResponse, CustomerDetailResponse
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
@@ -112,8 +113,7 @@ async def create_customer(
     if existing:
         raise HTTPException(status_code=400, detail=f"Customer with name '{req.name}' already exists.")
 
-    count = db.query(func.count(Customer.id)).scalar() or 0
-    code = f"CUST-{str(count + 1).zfill(3)}"
+    code = generate_customer_code(db)
 
     customer = Customer(
         customer_code=code,

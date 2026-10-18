@@ -115,12 +115,7 @@ export const CreateInvoicePage: React.FC = () => {
           existingInvoice.items.map((it: any) => {
             const qty = Number(it.quantity)
             const price = Number(it.unit_price)
-            const tax =
-              Number(it.cgst_rate || 0) +
-                Number(it.sgst_rate || 0) +
-                Number(it.igst_rate || 0) || 18
-            const taxable = qty * price
-            const lineTotal = taxable + (taxable * tax) / 100
+            const lineTotal = qty * price
             return {
               id: it.id || Math.random().toString(36).substring(2, 9),
               product_id: it.product_id || undefined,
@@ -129,7 +124,7 @@ export const CreateInvoicePage: React.FC = () => {
               quantity: qty,
               unit_price: price,
               discount: Number(it.discount || 0),
-              tax_rate: tax,
+              tax_rate: 0,
               line_total: lineTotal,
             }
           })
@@ -188,10 +183,7 @@ export const CreateInvoicePage: React.FC = () => {
       return
     }
 
-    const taxRate = matched && matched.tax_rate !== undefined ? Number(matched.tax_rate) : 18.0
-    const taxable = qty * effectivePrice
-    const taxAmt = taxable * (taxRate / 100)
-    const lineTotal = taxable + taxAmt
+    const lineTotal = qty * effectivePrice
 
     const newItem: AddedItem = {
       id: Math.random().toString(36).substring(2, 9),
@@ -201,7 +193,7 @@ export const CreateInvoicePage: React.FC = () => {
       quantity: qty,
       unit_price: effectivePrice,
       discount: 0,
-      tax_rate: taxRate,
+      tax_rate: 0,
       line_total: lineTotal,
     }
 
@@ -223,12 +215,10 @@ export const CreateInvoicePage: React.FC = () => {
       prev.map((item) => {
         if (item.id === id) {
           const newQty = Math.max(1, Math.round((item.quantity + delta) * 100) / 100)
-          const taxable = newQty * item.unit_price
-          const taxAmt = (taxable * item.tax_rate) / 100
           return {
             ...item,
             quantity: newQty,
-            line_total: taxable + taxAmt,
+            line_total: newQty * item.unit_price,
           }
         }
         return item
@@ -242,12 +232,10 @@ export const CreateInvoicePage: React.FC = () => {
     setItems((prev) =>
       prev.map((item) => {
         if (item.id === id) {
-          const taxable = num * item.unit_price
-          const taxAmt = (taxable * item.tax_rate) / 100
           return {
             ...item,
             quantity: num,
-            line_total: taxable + taxAmt,
+            line_total: num * item.unit_price,
           }
         }
         return item
@@ -261,12 +249,10 @@ export const CreateInvoicePage: React.FC = () => {
     setItems((prev) =>
       prev.map((item) => {
         if (item.id === id) {
-          const taxable = item.quantity * num
-          const taxAmt = (taxable * item.tax_rate) / 100
           return {
             ...item,
             unit_price: num,
-            line_total: taxable + taxAmt,
+            line_total: item.quantity * num,
           }
         }
         return item
@@ -295,12 +281,8 @@ export const CreateInvoicePage: React.FC = () => {
 
   // Financial Calculations
   const productSubtotal = items.reduce((acc, curr) => acc + curr.quantity * curr.unit_price, 0)
-  const totalTaxAmount = items.reduce(
-    (acc, curr) => acc + (curr.quantity * curr.unit_price * curr.tax_rate) / 100,
-    0
-  )
   const extraCharges = parseFloat(extraChargesAmount) || 0
-  const grandTotal = productSubtotal + totalTaxAmount + extraCharges
+  const grandTotal = productSubtotal + extraCharges
 
   // Create Invoice Mutation
   const createInvoiceMutation = useMutation({
@@ -364,7 +346,7 @@ export const CreateInvoicePage: React.FC = () => {
         quantity: it.quantity,
         unit_price: it.unit_price,
         discount: it.discount || 0,
-        tax_rate: it.tax_rate !== undefined ? it.tax_rate : 18,
+        tax_rate: 0,
       })),
       extra_charges: extraCharges,
       extra_charges_description: extraChargesDesc || undefined,
@@ -696,10 +678,8 @@ export const CreateInvoicePage: React.FC = () => {
                       <tr>
                         <th className="py-2.5 px-3">Product</th>
                         <th className="py-2.5 px-2 text-center w-32">Qty</th>
-                        <th className="py-2.5 px-2 text-right w-24">Price (₹)</th>
-                        <th className="py-2.5 px-2 text-right w-24">Taxable (₹)</th>
-                        <th className="py-2.5 px-2 text-right">GST</th>
-                        <th className="py-2.5 px-3 text-right">Total</th>
+                        <th className="py-2.5 px-2 text-right w-28">Price (₹)</th>
+                        <th className="py-2.5 px-3 text-right w-28">Total (₹)</th>
                         <th className="py-2.5 px-2 text-center w-12"></th>
                       </tr>
                     </thead>
@@ -758,11 +738,6 @@ export const CreateInvoicePage: React.FC = () => {
                             />
                           </td>
 
-                          <td className="py-2.5 px-2 text-right text-[#6B7280] font-mono">
-                            {formatCurrency(it.quantity * it.unit_price)}
-                          </td>
-
-                          <td className="py-2.5 px-2 text-right text-[#6B7280]">{it.tax_rate}%</td>
                           <td className="py-2.5 px-3 text-right font-bold text-[#111827] font-mono">
                             {formatCurrency(it.line_total)}
                           </td>
@@ -823,13 +798,6 @@ export const CreateInvoicePage: React.FC = () => {
                 <span className="text-[#6B7280]">Product subtotal</span>
                 <span className="font-semibold text-[#111827]">
                   {formatCurrency(productSubtotal)}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-[#6B7280]">GST Taxes</span>
-                <span className="font-semibold text-[#111827]">
-                  {formatCurrency(totalTaxAmount)}
                 </span>
               </div>
 

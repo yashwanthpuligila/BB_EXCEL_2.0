@@ -105,6 +105,14 @@ def generate_invoice_html(invoice: Invoice, business: BusinessSettings) -> str:
     total_qty_display = int(total_qty) if total_qty == int(total_qty) else f"{total_qty:.2f}"
     grand_total_str = f"Rs. {invoice.grand_total:,.2f}"
     order_total_str = f"Rs. {current_order_total:,.2f}"
+    extra_charges_html = ""
+    if invoice.extra_charges and invoice.extra_charges > Decimal("0.00"):
+        extra_charges_html = f"""
+                            <tr class="grand-subrow">
+                                <td style="text-align: left; font-weight: 600; color: #475569;">Extra Charges:</td>
+                                <td style="text-align: right; font-weight: 700; color: #0F172A;">Rs. {invoice.extra_charges:,.2f}</td>
+                            </tr>
+        """
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -390,6 +398,7 @@ def generate_invoice_html(invoice: Invoice, business: BusinessSettings) -> str:
                                 <td style="text-align: left; font-weight: 600; color: #475569;">Current Order Total:</td>
                                 <td style="text-align: right; font-weight: 700; color: #0F172A;">{order_total_str}</td>
                             </tr>
+                            {extra_charges_html}
                             <tr class="grand-mainrow">
                                 <td style="text-align: left; vertical-align: middle;">
                                     <div class="grand-label">GRAND TOTAL:</div>

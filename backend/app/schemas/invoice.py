@@ -11,7 +11,7 @@ class InvoiceItemCreate(BaseModel):
     quantity: Decimal
     unit_price: Decimal
     discount: Decimal = Decimal("0.00")
-    tax_rate: Decimal = Decimal("18.00")
+    tax_rate: Decimal = Decimal("0.00")
 
 class InvoiceItemResponse(BaseModel):
     id: uuid.UUID
