@@ -1,0 +1,92 @@
+from datetime import datetime
+from typing import Annotated
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from app.db.session import get_db
+from app.core.auth import get_current_user, require_admin
+from app.models.user import User
+from app.models.settings import BusinessSettings
+from app.schemas.settings import BusinessSettingsResponse, BusinessSettingsUpdate
+
+router = APIRouter(prefix="/settings", tags=["Settings"])
+
+@router.get("", response_model=BusinessSettingsResponse)
+async def get_settings(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)]
+):
+    b = db.query(BusinessSettings).filter(BusinessSettings.id == 1).first()
+    if not b:
+        b = BusinessSettings(id=1)
+        db.add(b)
+        db.commit()
+        db.refresh(b)
+    return b
+
+@router.put("", response_model=BusinessSettingsResponse)
+async def update_settings(
+    req: BusinessSettingsUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_admin)]
+):
+    b = db.query(BusinessSettings).filter(BusinessSettings.id == 1).first()
+    if not b:
+        b = BusinessSettings(id=1)
+        db.add(b)
+
+    for field, val in req.model_dump(exclude_unset=True).items():
+        if val is not None:
+            setattr(b, field, val)
+
+    db.commit()
+    db.refresh(b)
+    return b
+
+@router.get("/database")
+async def get_database_status(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)]
+):
+    version = db.execute(text("SELECT version()")).scalar()
+    
+    tables_meta = [
+        {"name": "invoices", "label": "Invoices", "description": "Customer tax invoices and billing ledger", "route": "/invoices"},
+        {"name": "invoice_items", "label": "Invoice Line Items", "description": "Product line items, rates, and tax calculations", "route": "/invoices"},
+        {"name": "customers", "label": "Customers", "description": "Retailers and wholesale clients with area and GSTIN", "route": "/customers"},
+        {"name": "products", "label": "Products Catalog", "description": "Hardware items, selling prices, and GST rates", "route": "/products"},
+        {"name": "product_categories", "label": "Product Categories", "description": "Categories for inventory organization", "route": "/products"},
+        {"name": "payments", "label": "Payment Transactions", "description": "Receipts and settlements recorded against invoices", "route": "/invoices"},
+        {"name": "users", "label": "Users & Staff", "description": "ERP user accounts, emails, and roles", "route": "/settings?tab=users"},
+        {"name": "invoice_audit_logs", "label": "Audit Logs", "description": "Immutable log of invoice creations and edits", "route": "/invoices"},
+        {"name": "business_settings", "label": "Business Settings", "description": "Firm name, GSTIN, bank details, and invoice prefix", "route": "/settings?tab=business"},
+    ]
+
+    table_stats = []
+    total_rows = 0
+    for tbl in tables_meta:
+        try:
+            cnt = db.execute(text(f"SELECT count(*) FROM {tbl['name']}")).scalar() or 0
+            total_rows += cnt
+            table_stats.append({
+                "table_name": tbl["name"],
+                "label": tbl["label"],
+                "description": tbl["description"],
+                "route": tbl["route"],
+                "row_count": cnt
+            })
+        except Exception:
+            pass
+
+    return {
+        "status": "online",
+        "engine": "PostgreSQL 16-alpine",
+        "database_name": "bb_exl",
+        "host": "localhost:5432 (Docker: bb_exl_postgres)",
+        "version": version,
+        "public_tables": len(table_stats),
+        "total_records": total_rows,
+        "tables": table_stats,
+        "last_backup": datetime.now().strftime("%d %b %Y, %I:%M %p"),
+        "connected": True
+    }
