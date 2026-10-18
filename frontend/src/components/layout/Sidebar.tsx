@@ -71,10 +71,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   return (
-    <aside className="w-[224px] flex-shrink-0 flex flex-col justify-between p-5 bg-white border-r border-[#EEF0F4] select-none h-full">
-      <div>
+    <aside className="w-[224px] flex-shrink-0 flex flex-col justify-between p-5 bg-white border-r border-[#EEF0F4] select-none h-full overflow-hidden">
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {/* Brand Header */}
-        <div className="flex items-center justify-between pb-6 pt-1">
+        <div className="flex items-center justify-between pb-5 pt-1 flex-shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-[8px] bg-[#2F66F6] flex flex-col items-center justify-center gap-[2.5px] shadow-sm">
               <span className="w-3.5 h-[1.8px] bg-white rounded-full"></span>
@@ -91,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex flex-col gap-1.5 mt-2">
+        <nav className="flex flex-col gap-1.5 mt-2 flex-1 overflow-y-auto pr-0.5">
           {navItems.map((item) => {
             const isActive = location.pathname === item.path
             const Icon = item.icon
@@ -142,7 +142,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Bottom Area */}
-      <div className="flex flex-col gap-3 pt-4">
+      <div className="flex flex-col gap-3 pt-3 flex-shrink-0">
         {/* Secondary Links */}
         <div className="flex flex-col gap-1 border-t border-[#EEF0F4] pt-3">
           <NavLink

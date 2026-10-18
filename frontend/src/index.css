@@ -9,9 +9,17 @@
   color-scheme: light;
 }
 
-body {
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+}
+
+body {
   background-color: #E9EBF0;
   background-image: 
     radial-gradient(ellipse at 15% 15%, rgba(47, 102, 246, 0.05) 0%, transparent 50%),

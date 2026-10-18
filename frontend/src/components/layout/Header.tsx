@@ -43,7 +43,7 @@ export const Header: React.FC<HeaderProps> = ({ onSearch }) => {
     : 'SL'
 
   return (
-    <header className="h-[72px] px-8 flex items-center justify-between border-b border-[#EEF0F4] bg-white relative">
+    <header className="h-[72px] px-6 md:px-8 flex items-center justify-between border-b border-[#EEF0F4] bg-white flex-shrink-0 z-20">
       {/* Search Bar */}
       <div className="relative w-[340px]">
         <div className="flex items-center w-full h-[40px] px-3.5 bg-[#F9FAFB] hover:bg-white border border-[#EEF0F4] rounded-full focus-within:border-[#2F66F6] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2F66F6]/10 transition-all duration-200">

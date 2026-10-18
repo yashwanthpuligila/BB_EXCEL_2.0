@@ -673,8 +673,9 @@ export const CreateInvoicePage: React.FC = () => {
               ) : (
                 /* Added Items Table with Inline Editing */
                 <div className="border border-[#EEF0F4] rounded-[12px] overflow-hidden mb-4">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="bg-[#F7F8FA] text-[10px] font-bold text-[#9CA3AF] uppercase">
+                  <div className="max-h-[380px] overflow-y-auto">
+                    <table className="w-full text-left text-[12px]">
+                      <thead className="bg-[#F7F8FA] text-[10px] font-bold text-[#9CA3AF] uppercase sticky top-0 z-10 shadow-xs">
                       <tr>
                         <th className="py-2.5 px-3">Product</th>
                         <th className="py-2.5 px-2 text-center w-32">Qty</th>
@@ -756,6 +757,7 @@ export const CreateInvoicePage: React.FC = () => {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -789,7 +791,7 @@ export const CreateInvoicePage: React.FC = () => {
         </div>
 
         {/* Right Column (4 cols): Summary Card */}
-        <div className="lg:col-span-4 bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm flex flex-col justify-between gap-6">
+        <div className="lg:col-span-4 lg:sticky lg:top-4 bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm flex flex-col justify-between gap-6 transition-all">
           <div>
             <h2 className="text-[15px] font-bold text-[#111827] mb-4">Invoice summary</h2>
 
