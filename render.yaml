@@ -10,9 +10,9 @@ version: "1"
 databases:
   - name: bb-excel-db
     databaseName: bb_exl
-    user: postgres
     plan: free
     region: oregon
+    postgresMajorVersion: "16"
 
 services:
   - type: web
