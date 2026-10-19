@@ -6,8 +6,10 @@ import { toast } from 'sonner'
 interface AuthContextType {
   user: User | null
   loading: boolean
-  loginWithGoogle: (idToken: string, rememberMe?: boolean) => Promise<void>
-  loginLocal: (username: string, password: string, rememberMe?: boolean) => Promise<void>
+  googleClientId: string
+  isGoogleConfigured: boolean
+  loginWithGoogle: (idToken: string, rememberMe?: boolean) => Promise<User>
+  loginLocal: (username: string, password: string, rememberMe?: boolean) => Promise<User>
   logout: () => Promise<void>
   refreshUser: () => Promise<void>
 }
@@ -17,6 +19,12 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
+  const [googleClientId, setGoogleClientId] = useState<string>(
+    import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+  )
+  const [isGoogleConfigured, setIsGoogleConfigured] = useState<boolean>(
+    Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID)
+  )
 
   const refreshUser = async () => {
     try {
@@ -30,17 +38,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   useEffect(() => {
+    console.info('[Auth Diagnostics] AuthProvider initialized at origin:', window.location.origin)
     refreshUser()
+
+    authApi.getAuthConfig()
+      .then((cfg) => {
+        const activeId = cfg.google_client_id || import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+        setGoogleClientId(activeId)
+        setIsGoogleConfigured(Boolean(activeId))
+        if (activeId) {
+          console.info(`[Auth Diagnostics] Google Client ID loaded: ${activeId.substring(0, 16)}...`)
+        } else {
+          console.info('[Auth Diagnostics] Google Client ID is unconfigured (empty in environment).')
+        }
+      })
+      .catch((err) => {
+        console.warn('[Auth Diagnostics] Could not fetch auth config from backend:', err?.message || err)
+      })
   }, [])
 
-  const loginWithGoogle = async (idToken: string, rememberMe = true) => {
+  const loginWithGoogle = async (idToken: string, rememberMe = true): Promise<User> => {
     try {
       setLoading(true)
+      console.info('[Auth Diagnostics] Submitting Google ID token to /api/auth/google...')
       const loggedIn = await authApi.loginWithGoogle(idToken, rememberMe)
       setUser(loggedIn)
+      console.info('[Auth Diagnostics] Google authentication succeeded for:', loggedIn.email)
       toast.success(`Welcome back, ${loggedIn.name}!`)
+      return loggedIn
     } catch (err: any) {
       const msg = err.response?.data?.detail || 'Google sign in failed. Please try again.'
+      console.error('[Auth Diagnostics] Google authentication failed:', msg)
       toast.error(msg)
       throw err
     } finally {
@@ -48,14 +76,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }
 
-  const loginLocal = async (username: string, password: string, rememberMe = true) => {
+  const loginLocal = async (username: string, password: string, rememberMe = true): Promise<User> => {
     try {
       setLoading(true)
+      console.info('[Auth Diagnostics] Submitting local credentials to /api/auth/login...')
       const loggedIn = await authApi.loginLocal(username, password, rememberMe)
       setUser(loggedIn)
+      console.info('[Auth Diagnostics] Local login succeeded for:', loggedIn.email)
       toast.success(`Welcome back, ${loggedIn.name}!`)
+      return loggedIn
     } catch (err: any) {
       const msg = err.response?.data?.detail || 'Invalid username or password.'
+      console.error('[Auth Diagnostics] Local login failed:', msg)
       toast.error(msg)
       throw err
     } finally {
@@ -65,6 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     try {
+      console.info('[Auth Diagnostics] Logging out user session...')
       await authApi.logout()
       setUser(null)
       toast.info('Signed out successfully.')
@@ -78,6 +111,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         loading,
+        googleClientId,
+        isGoogleConfigured,
         loginWithGoogle,
         loginLocal,
         logout,

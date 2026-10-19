@@ -43,10 +43,58 @@ def get_local_appdata_dir() -> Path:
         base = Path.home() / ".bb_exl"
 
     # Ensure standard directory structure
-    for subdir in ("logs", "edge_profile", "runtime"):
+    for subdir in ("logs", "edge_profile", "runtime", "data"):
         (base / subdir).mkdir(parents=True, exist_ok=True)
 
     return base
+
+def get_bundled_pgsql_dir() -> Path:
+    """Get the path to the bundled portable PostgreSQL directory."""
+    app_dir = get_app_dir()
+    candidate = app_dir / "pgsql"
+    if candidate.exists():
+        return candidate
+    # Check dist/BB_EXL/pgsql if running in repository dev mode
+    dist_candidate = app_dir / "dist" / "BB_EXL" / "pgsql"
+    if dist_candidate.exists():
+        return dist_candidate
+    # Fallback if running inside PyInstaller onefile/temporary extraction
+    if getattr(sys, "_MEIPASS", None):
+        meipass_candidate = Path(sys._MEIPASS) / "pgsql"
+        if meipass_candidate.exists():
+            return meipass_candidate
+    return candidate
+
+def get_bundled_initdb_exe() -> Path:
+    """Get the path to the bundled initdb executable."""
+    return get_bundled_pgsql_dir() / "bin" / "initdb.exe"
+
+def get_bundled_pg_ctl_exe() -> Path:
+    """Get the path to the bundled pg_ctl executable."""
+    return get_bundled_pgsql_dir() / "bin" / "pg_ctl.exe"
+
+def get_bundled_postgres_exe() -> Path:
+    """Get the path to the bundled postgres server executable."""
+    return get_bundled_pgsql_dir() / "bin" / "postgres.exe"
+
+def has_bundled_pgsql() -> bool:
+    """Check if valid bundled portable PostgreSQL binaries are present."""
+    return get_bundled_postgres_exe().exists() and get_bundled_initdb_exe().exists()
+
+def get_data_dir() -> Path:
+    """Get the persistent PostgreSQL cluster data directory in %LOCALAPPDATA%\\BB_EXL\\data\\."""
+    return get_local_appdata_dir() / "data"
+
+def get_postgres_log_file() -> Path:
+    """Get the PostgreSQL server log file path."""
+    return get_local_appdata_dir() / "logs" / "postgres.log"
+
+def get_postgres_managed_flag_file() -> Path:
+    """
+    Tracking file indicating PostgreSQL was spawned by BB_EXL
+    (and should therefore be stopped when BB_EXL closes).
+    """
+    return get_local_appdata_dir() / "runtime" / "postgres_managed.flag"
 
 def get_user_env_file() -> Path:
     """Get the mutable user .env configuration path in %LOCALAPPDATA%\\BB_EXL\\.env."""

@@ -63,35 +63,96 @@ if ($pgServices) {
 }
 
 # ------------------------------------------------------------------------------
-# 2. Port & Socket Connectivity Check
+# 2. Port & Socket Connectivity Check & Auto-Provisioning
 # ------------------------------------------------------------------------------
 Write-Host "[INFO] Testing PostgreSQL connection on $HostName`:$Port..." -ForegroundColor Cyan
 
 $tcpClient = New-Object System.Net.Sockets.TcpClient
 $asyncResult = $tcpClient.BeginConnect($HostName, $Port, $null, $null)
-$waitSuccess = $asyncResult.AsyncWaitHandle.WaitOne(2000, $false)
-
-if (-not $waitSuccess -or -not $tcpClient.Connected) {
-    Write-Host ""
-    Write-Host "========================================================================" -ForegroundColor Red
-    Write-Host "    [ACTION REQUIRED] PostgreSQL Is Not Reachable on $HostName`:$Port" -ForegroundColor Red
-    Write-Host "========================================================================" -ForegroundColor Red
-    Write-Host ""
-    Write-Host "BB_EXL requires PostgreSQL 16 (or 14-17) running natively on your laptop." -ForegroundColor White
-    Write-Host ""
-    Write-Host "Installation Steps:" -ForegroundColor Yellow
-    Write-Host "  1. Download PostgreSQL 16 Windows Installer:" -ForegroundColor White
-    Write-Host "     https://www.postgresql.org/download/windows/" -ForegroundColor Cyan
-    Write-Host "     (Recommended: EDB PostgreSQL Interactive Installer for Windows x86-64)" -ForegroundColor White
-    Write-Host "  2. Run the installer and choose:" -ForegroundColor White
-    Write-Host "     • Port: 5432 (default)" -ForegroundColor White
-    Write-Host "     • Superuser password: Enter a master password (e.g. 'postgres')" -ForegroundColor White
-    Write-Host "  3. Once installation completes, run this setup script again." -ForegroundColor White
-    Write-Host ""
-    exit 1
-}
+$waitSuccess = $asyncResult.AsyncWaitHandle.WaitOne(1500, $false)
+$isConnected = $waitSuccess -and $tcpClient.Connected
 $tcpClient.Close()
-Write-Host "[OK] Port $Port is open and answering TCP connections." -ForegroundColor Green
+
+if (-not $isConnected) {
+    Write-Host "[WARN] PostgreSQL is not answering on $HostName`:$Port." -ForegroundColor Yellow
+
+    # Check for bundled portable PostgreSQL in project or distribution
+    $candidatePgsql = @(
+        (Join-Path $ProjectRoot "pgsql"),
+        (Join-Path $ProjectRoot "dist\BB_EXL\pgsql"),
+        (Join-Path $ScriptDir "..\pgsql")
+    ) | Where-Object { Test-Path (Join-Path $_ "bin\postgres.exe") } | Select-Object -First 1
+
+    if ($candidatePgsql) {
+        Write-Host "[INFO] Found bundled portable PostgreSQL at: $candidatePgsql" -ForegroundColor Cyan
+        $initdbExe = Join-Path $candidatePgsql "bin\initdb.exe"
+        $pgctlExe = Join-Path $candidatePgsql "bin\pg_ctl.exe"
+        $appDataPath = Join-Path $env:LOCALAPPDATA "BB_EXL"
+        $dataDir = Join-Path $appDataPath "data"
+        $logFile = Join-Path $appDataPath "logs\postgres.log"
+        New-Item -ItemType Directory -Path (Join-Path $appDataPath "logs") -Force | Out-Null
+
+        if (-not (Test-Path (Join-Path $dataDir "PG_VERSION"))) {
+            Write-Host "[INFO] Initializing new database cluster in $dataDir..." -ForegroundColor Cyan
+            & $initdbExe -D $dataDir -U $User -A trust -E UTF8
+        }
+
+        Write-Host "[INFO] Starting embedded PostgreSQL server..." -ForegroundColor Cyan
+        & $pgctlExe -D $dataDir -l $logFile -o "-p $Port -k `"`"" start
+        Start-Sleep -Seconds 2
+
+        # Re-verify
+        $tcpClient = New-Object System.Net.Sockets.TcpClient
+        $asyncResult = $tcpClient.BeginConnect($HostName, $Port, $null, $null)
+        $waitSuccess = $asyncResult.AsyncWaitHandle.WaitOne(2000, $false)
+        $isConnected = $waitSuccess -and $tcpClient.Connected
+        $tcpClient.Close()
+    }
+}
+
+if (-not $isConnected) {
+    Write-Host ""
+    Write-Host "========================================================================" -ForegroundColor Yellow
+    Write-Host "    PostgreSQL 16 Setup Required" -ForegroundColor Yellow
+    Write-Host "========================================================================" -ForegroundColor Yellow
+    Write-Host "BB_EXL ERP requires PostgreSQL 16 (or 14-17) running on your laptop." -ForegroundColor White
+    Write-Host ""
+
+    $userChoice = "Y"
+    if (-not $NonInteractive) {
+        $userChoice = Read-Host "Would you like to automatically download and install PostgreSQL 16 now? [Y/n]"
+    }
+
+    if ($userChoice -eq "" -or $userChoice -match "^[Yy]") {
+        Write-Host "[INFO] Downloading official PostgreSQL 16 Windows installer from EnterpriseDB..." -ForegroundColor Cyan
+        $installerUrl = "https://get.enterprisedb.com/postgresql/postgresql-16.8-1-windows-x64.exe"
+        $tempInstaller = Join-Path $env:TEMP "postgresql-16-setup.exe"
+
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri $installerUrl -OutFile $tempInstaller -UseBasicParsing
+            Write-Host "[OK] Download complete ($([Math]::Round((Get-Item $tempInstaller).Length / 1MB, 1)) MB)." -ForegroundColor Green
+            Write-Host "[INFO] Launching PostgreSQL installation with superuser: $User, port: $Port..." -ForegroundColor Cyan
+
+            $installArgs = @(
+                "--mode", "unattended",
+                "--unattendedmodeui", "minimal",
+                "--superpassword", $Password,
+                "--serverport", $Port
+            )
+            $proc = Start-Process -FilePath $tempInstaller -ArgumentList $installArgs -Wait -PassThru
+            Write-Host "[OK] PostgreSQL installer exited with code: $($proc.ExitCode)" -ForegroundColor Green
+            Start-Sleep -Seconds 3
+        } catch {
+            Write-Host "[WARN] Automated download or installation failed: $_" -ForegroundColor Yellow
+            Write-Host "       Please install PostgreSQL 16 manually from https://www.postgresql.org/download/windows/" -ForegroundColor White
+            exit 1
+        }
+    } else {
+        Write-Host "[INFO] Automated install declined. Please install PostgreSQL manually from https://www.postgresql.org/download/windows/" -ForegroundColor White
+        exit 1
+    }
+}
 
 # ------------------------------------------------------------------------------
 # 3. Database Authentication & Schema Initialization
@@ -138,6 +199,7 @@ user_env.parent.mkdir(parents=True, exist_ok=True)
 if not user_env.exists():
     print(f'[INFO] Initializing user configuration at: {user_env}')
     secret = secrets.token_hex(32)
+    admin_pw = secrets.token_urlsafe(12)
     content = f'''# BB_EXL Local Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
 VERSION="1.0.0"
@@ -163,10 +225,12 @@ GOOGLE_CLIENT_SECRET=
 
 # Admin User
 INITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com
-INITIAL_ADMIN_PASSWORD=admin123
+INITIAL_ADMIN_PASSWORD={admin_pw}
+INITIAL_ADMIN_NAME="Sri Laxmi Gayatri (Admin)"
 '''
     user_env.write_text(content, encoding='utf-8')
     print('[OK] Secure user environment file initialized.')
+    print(f'[AUTH] Initial Administrator: admin@srilaxmigayatritraders.com | Password: {admin_pw}')
 else:
     print(f'[OK] Existing configuration verified at: {user_env}')
 

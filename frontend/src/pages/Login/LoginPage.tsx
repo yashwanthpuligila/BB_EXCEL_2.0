@@ -1,12 +1,13 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Lock, User as UserIcon } from 'lucide-react'
+import { GoogleLogin } from '@react-oauth/google'
 import { useAuth } from '@/hooks/useAuth'
 import { toast } from 'sonner'
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate()
-  const { loginLocal, loginWithGoogle, user } = useAuth()
+  const { loginLocal, loginWithGoogle, user, isGoogleConfigured, googleClientId } = useAuth()
 
   const [username, setUsername] = useState('admin@srilaxmigayatritraders.com')
   const [password, setPassword] = useState('admin123')
@@ -39,16 +40,37 @@ export const LoginPage: React.FC = () => {
     }
   }
 
-  const handleDevGoogleLogin = async () => {
+  const handleGoogleSuccess = async (credentialResponse: any) => {
+    console.info('[Auth Diagnostics] Google credential received from popup at origin:', window.location.origin)
+    if (!credentialResponse?.credential) {
+      console.error('[Auth Diagnostics] Missing credential in Google response.')
+      toast.error('Google Sign-In failed: No credential returned from Google.')
+      return
+    }
+
     try {
       setIsLoading(true)
-      await loginWithGoogle('dev-token-admin@srilaxmigayatritraders.com', rememberMe)
+      await loginWithGoogle(credentialResponse.credential, rememberMe)
       navigate('/dashboard')
     } catch {
-      // Handled
+      // Error handled in useAuth
     } finally {
       setIsLoading(false)
     }
+  }
+
+  const handleGoogleError = () => {
+    console.error('[Auth Diagnostics] Google Sign-In prompt or popup failed/cancelled at origin:', window.location.origin)
+    toast.error('Google Sign-In failed or popup was closed. Please try again.')
+  }
+
+  const handleUnconfiguredGoogleClick = () => {
+    console.info('[Auth Diagnostics] Google Sign-In button clicked at origin:', window.location.origin)
+    console.warn('[Auth Diagnostics] GOOGLE_CLIENT_ID is not configured in environment.')
+    toast.warning(
+      'Google Sign-In requires configuring GOOGLE_CLIENT_ID in %LOCALAPPDATA%\\BB_EXL\\.env or your environment.',
+      { duration: 6000 }
+    )
   }
 
   return (
@@ -159,33 +181,52 @@ export const LoginPage: React.FC = () => {
               </button>
 
               {/* Google Sign In Flow */}
-              <div className="flex flex-col gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleDevGoogleLogin}
-                  className="w-full h-[48px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] text-[#111827] font-semibold text-[14px] rounded-full transition-all flex items-center justify-center gap-3 shadow-xs btn-press cursor-pointer"
-                >
-                  {/* Google 'G' SVG Logo */}
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path
-                      fill="#4285F4"
-                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              <div className="flex flex-col gap-2 pt-1 items-center">
+                {isGoogleConfigured && googleClientId ? (
+                  <div className="w-full flex justify-center min-h-[44px]">
+                    <GoogleLogin
+                      onSuccess={handleGoogleSuccess}
+                      onError={handleGoogleError}
+                      useOneTap={false}
+                      theme="outline"
+                      size="large"
+                      shape="pill"
+                      width="380"
+                      text="signin_with"
                     />
-                    <path
-                      fill="#34A853"
-                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                    />
-                  </svg>
-                  <span>Log in with Google</span>
-                </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleUnconfiguredGoogleClick}
+                    className="w-full h-[48px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] text-[#111827] font-semibold text-[14px] rounded-full transition-all flex items-center justify-center gap-3 shadow-xs btn-press cursor-pointer hover:border-[#9CA3AF]"
+                  >
+                    {/* Google 'G' SVG Logo */}
+                    <svg className="w-5 h-5" viewBox="0 0 24 24">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                      />
+                    </svg>
+                    <span>Log in with Google</span>
+                  </button>
+                )}
+                {/* Diagnostic origin label for clarity in packaged desktop mode */}
+                <div className="text-[11px] text-[#9CA3AF] text-center pt-0.5">
+                  Origin: <code className="font-mono text-[10px] text-[#6B7280]">{window.location.origin}</code>
+                </div>
               </div>
             </form>
           </div>

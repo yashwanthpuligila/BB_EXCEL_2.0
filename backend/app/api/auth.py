@@ -1,8 +1,10 @@
 import uuid
 import secrets
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.core.config import settings
@@ -10,6 +12,8 @@ from app.core.security import verify_password, generate_session_token, verify_go
 from app.core.auth import get_current_user, require_admin
 from app.models.user import User, UserSession, UserRole, UserStatus, Invitation
 from app.schemas.auth import GoogleLoginRequest, LocalLoginRequest, UserResponse, InviteUserRequest
+
+logger = logging.getLogger("bb_exl.auth")
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -66,63 +70,86 @@ async def google_login(
     request: Request,
     db: Annotated[Session, Depends(get_db)]
 ):
+    # Verify that Google OAuth is configured on this server
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google Sign-In is not configured on this server. Please configure GOOGLE_CLIENT_ID in the application environment."
+        )
+
+    # Server-side cryptographic verification of Google ID token
     google_data = verify_google_id_token(req.id_token)
-    
-    # If standard Google token verification didn't match (e.g. testing with mock/dev credential)
     if not google_data:
-        # Check if client token is a development pass or invalid
-        if req.id_token.startswith("dev-token-") or not settings.GOOGLE_CLIENT_ID:
-            email = req.id_token.replace("dev-token-", "") if "@" in req.id_token else settings.INITIAL_ADMIN_EMAIL
-            google_data = {
-                "sub": f"google-dev-sub-{email}",
-                "email": email,
-                "name": email.split("@")[0].replace(".", " ").title(),
-                "picture": None,
-                "email_verified": True
-            }
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid Google ID token signature or token expired."
-            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Google ID token signature, audience mismatch, or token expired."
+        )
 
     google_sub = google_data["sub"]
     email = google_data["email"].lower()
     name = google_data["name"]
     picture = google_data["picture"]
+    email_verified = google_data["email_verified"]
 
-    # Look up by google_sub first, then by email
+    logger.info(f"[Auth Access Control] Authenticated Google identity: email='{email}', verified={email_verified}")
+
+    # 1. Look up by google_sub first (returning verified Google user)
     user = db.query(User).filter(User.google_sub == google_sub).first()
+    
+    # 2. If not found by google_sub, link existing user by email ONLY if email is verified
     if not user:
-        user = db.query(User).filter(User.email == email).first()
+        if not email_verified:
+            logger.warning(f"[Auth Access Control] Rejection: Google account email '{email}' is not verified.")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Google account email is not verified. Unverified accounts cannot be linked."
+            )
+        user = db.query(User).filter(func.lower(User.email) == email).first()
         if user:
             user.google_sub = google_sub
-            if picture:
+            if picture and not user.picture:
                 user.picture = picture
+            if email in settings.admin_emails:
+                user.role = UserRole.ADMIN
             db.commit()
+            logger.info(f"[Auth Access Control] Linked google_sub to existing account '{email}' (role: {user.role}).")
 
+    # 3. If user does not exist yet, provision only if invited or in admin_emails
     if not user:
-        # Check authorization: is it the initial admin or invited user?
-        role = UserRole.STAFF
-        if email == settings.INITIAL_ADMIN_EMAIL.lower():
+        if not email_verified:
+            logger.warning(f"[Auth Access Control] Rejection: Google account email '{email}' is not verified.")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Google account email is not verified."
+            )
+
+        # Check for explicit admin invitation
+        invitation = db.query(Invitation).filter(
+            func.lower(Invitation.email) == email,
+            Invitation.status == "PENDING"
+        ).first()
+
+        if invitation:
+            role = invitation.role
+            invitation.status = "ACCEPTED"
+            logger.info(f"[Auth Access Control] Provisioning invited user '{email}' with role: {role}.")
+        elif email in settings.admin_emails:
+            # Designated initial admin email from environment configuration
             role = UserRole.ADMIN
+            logger.info(f"[Auth Access Control] Provisioning initial administrator '{email}' with role: ADMIN.")
         else:
-            invitation = db.query(Invitation).filter(
-                Invitation.email == email,
-                Invitation.status == "PENDING"
-            ).first()
-            if not invitation:
-                # If first user ever in database, make admin
-                if db.query(User).count() == 0:
-                    role = UserRole.ADMIN
-                else:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Access restricted. Please request an invitation from the administrator to join BB_EXL."
-                    )
-            else:
-                role = invitation.role
-                invitation.status = "ACCEPTED"
+            # Rule 8: Do not grant administrator access automatically to arbitrary Google accounts
+            logger.warning(
+                f"[Auth Access Control] Access denied for '{email}'. "
+                f"Account is not in configured admin emails ({settings.admin_emails}) and has no pending invitation."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Access restricted for '{email}'. Please request an invitation from the administrator to join BB_EXL, "
+                    f"or add this email to INITIAL_ADMIN_EMAIL in %LOCALAPPDATA%\\BB_EXL\\.env."
+                )
+            )
 
         user = User(
             google_sub=google_sub,

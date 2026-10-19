@@ -206,6 +206,48 @@ $releaseDocs = Join-Path $TargetReleaseDir "docs"
 New-Item -ItemType Directory -Path $releaseDocs -Force | Out-Null
 Copy-Item (Join-Path $ProjectRoot "docs\NATIVE_WINDOWS_AUDIT.md") -Destination $releaseDocs -Force
 
+# 9.5 Stage portable self-contained PostgreSQL binaries
+$releasePgsql = Join-Path $TargetReleaseDir "pgsql"
+$releasePgBin = Join-Path $releasePgsql "bin"
+$releasePgShare = Join-Path $releasePgsql "share"
+$releasePgLib = Join-Path $releasePgsql "lib"
+
+$pgSources = @(
+    "C:\Program Files\PostgreSQL\16",
+    "C:\Program Files\PostgreSQL\17",
+    "C:\Program Files\PostgreSQL\15",
+    "C:\Program Files\PostgreSQL\14"
+)
+$pgSourceDir = $null
+foreach ($cand in $pgSources) {
+    if (Test-Path (Join-Path $cand "bin\postgres.exe")) {
+        $pgSourceDir = $cand
+        break
+    }
+}
+
+if ($pgSourceDir) {
+    Write-Host "[INFO] Staging portable PostgreSQL 16 binaries from $pgSourceDir..." -ForegroundColor Cyan
+    New-Item -ItemType Directory -Path $releasePgBin -Force | Out-Null
+
+    $neededExes = @("postgres.exe", "initdb.exe", "pg_ctl.exe", "psql.exe", "createdb.exe", "dropdb.exe", "pg_dump.exe", "pg_restore.exe")
+    Get-ChildItem (Join-Path $pgSourceDir "bin") -File | Where-Object {
+        $_.Extension -eq ".dll" -or $neededExes -contains $_.Name
+    } | ForEach-Object {
+        Copy-Item $_.FullName -Destination $releasePgBin -Force
+    }
+
+    Copy-Item (Join-Path $pgSourceDir "share") -Destination $releasePgShare -Recurse -Force
+    Copy-Item (Join-Path $pgSourceDir "lib") -Destination $releasePgLib -Recurse -Force
+
+    if (Test-Path (Join-Path $pgSourceDir "server_license.txt")) {
+        Copy-Item (Join-Path $pgSourceDir "server_license.txt") -Destination $releasePgsql -Force
+    }
+    Write-Host "[OK] Staged portable PostgreSQL runtime safely into release package ($releasePgsql)." -ForegroundColor Green
+} else {
+    Write-Host "[WARN] No PostgreSQL binaries found on build host for bundling." -ForegroundColor Yellow
+}
+
 Write-Host "[OK] Staged production assets safely into release package." -ForegroundColor Green
 
 # ------------------------------------------------------------------------------

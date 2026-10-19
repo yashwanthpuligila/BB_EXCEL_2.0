@@ -1,6 +1,7 @@
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.user import User, UserRole, UserStatus
 from app.models.settings import BusinessSettings
@@ -35,19 +36,25 @@ def seed_initial_database(db: Session):
         db.add(b_settings)
         db.commit()
 
-    # 2. Admin User
-    admin_user = db.query(User).filter(User.email == settings.INITIAL_ADMIN_EMAIL).first()
-    if not admin_user:
-        admin_user = User(
-            id=uuid.uuid4(),
-            email=settings.INITIAL_ADMIN_EMAIL,
-            name="Sri Laxmi Gayatri (Admin)",
-            role=UserRole.ADMIN,
-            status=UserStatus.ACTIVE,
-            hashed_password=get_password_hash(settings.INITIAL_ADMIN_PASSWORD),
-        )
-        db.add(admin_user)
-        db.commit()
+    # 2. Admin User(s)
+    for admin_email in settings.admin_emails:
+        admin_user = db.query(User).filter(func.lower(User.email) == admin_email).first()
+        if not admin_user:
+            admin_pw = settings.INITIAL_ADMIN_PASSWORD
+            if not admin_pw:
+                import secrets
+                admin_pw = secrets.token_urlsafe(12)
+                print(f"[AUTH] Provisioned administrator {admin_email} with generated password: {admin_pw}")
+            admin_user = User(
+                id=uuid.uuid4(),
+                email=admin_email,
+                name="Sri Laxmi Gayatri (Admin)",
+                role=UserRole.ADMIN,
+                status=UserStatus.ACTIVE,
+                hashed_password=get_password_hash(admin_pw),
+            )
+            db.add(admin_user)
+            db.commit()
 
     # Check if customers already exist
     if db.query(Customer).count() > 0:

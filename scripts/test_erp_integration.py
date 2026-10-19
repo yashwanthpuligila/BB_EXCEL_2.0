@@ -20,11 +20,25 @@ BASE_URL = "http://localhost:8000/api"
 def main():
     print("Running BB_EXL Integration Tests against running local stack...")
 
+    # 1. Resolve Admin Password
+    import os
+    from pathlib import Path
+    password = os.environ.get("INITIAL_ADMIN_PASSWORD", "admin123")
+    try:
+        import bb_exl_paths
+        active_env = bb_exl_paths.resolve_active_env_file()
+        if active_env.exists():
+            for line in active_env.read_text(encoding="utf-8").splitlines():
+                if line.startswith("INITIAL_ADMIN_PASSWORD="):
+                    password = line.split("=", 1)[1].strip().strip('"').strip("'")
+    except Exception:
+        pass
+
     # 1. Login
     login_url = f"{BASE_URL}/auth/login"
     login_data = json.dumps({
         "username": "admin@srilaxmigayatritraders.com",
-        "password": "admin123",
+        "password": password,
         "remember_me": True
     }).encode("utf-8")
 

@@ -30,21 +30,32 @@ def resolve_active_env_file() -> str | None:
 
     return None
 
+active_env_path = resolve_active_env_file()
+if active_env_path:
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(active_env_path, override=False)
+    except ImportError:
+        pass
+
 def build_db_url() -> str:
     """
     Construct PostgreSQL database URL.
-    Prefers explicit DATABASE_URL if present, otherwise constructs safely
-    from discrete connection parameters defaulting to loopback (127.0.0.1:5432).
+    Prefers explicit DATABASE_URL if present, but ensures port synchronization
+    if DB_PORT is set dynamically.
     """
-    env_url = os.getenv("DATABASE_URL")
-    if env_url:
-        return env_url
-
     host = os.getenv("DB_HOST", "127.0.0.1")
     port = os.getenv("DB_PORT", "5432")
     name = os.getenv("DB_NAME", "bb_exl")
     user = os.getenv("DB_USER", "postgres")
     password = os.getenv("DB_PASSWORD", "postgres")
+
+    env_url = os.getenv("DATABASE_URL")
+    if env_url:
+        if f":{port}/" in env_url or not os.getenv("DB_PORT"):
+            return env_url
+        import re
+        return re.sub(r'(@[a-zA-Z0-9\.\-]+):(\d+)(/)', rf'\g<1>:{port}\g<3>', env_url)
 
     encoded_user = urllib.parse.quote_plus(user)
     encoded_pass = urllib.parse.quote_plus(password)
@@ -67,8 +78,6 @@ def resolve_frontend_dist() -> Path:
 
     root_dist = Path(__file__).resolve().parent.parent.parent.parent / "frontend" / "dist"
     return root_dist.resolve()
-
-active_env_path = resolve_active_env_file()
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "BB_EXL — Sri Laxmi Gayatri Traders"
@@ -96,7 +105,36 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
     INITIAL_ADMIN_EMAIL: str = os.getenv("INITIAL_ADMIN_EMAIL", "admin@srilaxmigayatritraders.com")
-    INITIAL_ADMIN_PASSWORD: str = os.getenv("INITIAL_ADMIN_PASSWORD", "admin123")
+    INITIAL_ADMIN_PASSWORD: str = os.getenv("INITIAL_ADMIN_PASSWORD", "")
+    GOOGLE_ADMIN_EMAIL: str = os.getenv("GOOGLE_ADMIN_EMAIL", "")
+
+    @property
+    def primary_admin_email(self) -> str:
+        """
+        Returns the primary administrator email for default local login.
+        """
+        if self.INITIAL_ADMIN_EMAIL:
+            return self.INITIAL_ADMIN_EMAIL.split(",")[0].strip().lower()
+        return "admin@srilaxmigayatritraders.com"
+
+    @property
+    def admin_emails(self) -> List[str]:
+        """
+        List of authorized administrator emails.
+        Supports comma-separated emails in INITIAL_ADMIN_EMAIL and GOOGLE_ADMIN_EMAIL.
+        """
+        emails = set()
+        if self.INITIAL_ADMIN_EMAIL:
+            for item in self.INITIAL_ADMIN_EMAIL.split(","):
+                cleaned = item.strip().lower()
+                if cleaned:
+                    emails.add(cleaned)
+        if self.GOOGLE_ADMIN_EMAIL:
+            for item in self.GOOGLE_ADMIN_EMAIL.split(","):
+                cleaned = item.strip().lower()
+                if cleaned:
+                    emails.add(cleaned)
+        return list(emails)
 
     CORS_ORIGINS: List[str] = [
         "http://localhost:3000",
