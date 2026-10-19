@@ -52,6 +52,8 @@ def build_db_url() -> str:
 
     env_url = os.getenv("DATABASE_URL")
     if env_url:
+        if env_url.startswith("postgres://"):
+            env_url = env_url.replace("postgres://", "postgresql://", 1)
         if f":{port}/" in env_url or not os.getenv("DB_PORT"):
             return env_url
         import re
@@ -100,6 +102,7 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     SESSION_COOKIE_NAME: str = "bb_exl_session"
     SESSION_EXPIRE_DAYS: int = 30
+    COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "false").lower() in ("true", "1", "yes")
 
     GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
     GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "")

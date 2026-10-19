@@ -1,0 +1,45 @@
+# ==============================================================================
+# Render Blueprint Specification for BB_EXL ERP
+# ==============================================================================
+# Automatically provisions a managed PostgreSQL database and a unified Docker
+# web service hosting both the FastAPI backend and React SPA frontend.
+# ==============================================================================
+
+version: "1"
+
+databases:
+  - name: bb-excel-db
+    databaseName: bb_exl
+    user: postgres
+    plan: free
+    region: oregon
+
+services:
+  - type: web
+    name: bb-excel
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bb-excel-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ENVIRONMENT
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_ADMIN_EMAIL
+        sync: false
+      - key: INITIAL_ADMIN_EMAIL
+        value: admin@srilaxmigayatritraders.com
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false

@@ -48,7 +48,7 @@ def create_user_session_and_set_cookie(
         path="/",
         httponly=True,
         samesite="lax",
-        secure=False, # Set to True when running behind HTTPS in production
+        secure=settings.COOKIE_SECURE,
     )
     return session
 
