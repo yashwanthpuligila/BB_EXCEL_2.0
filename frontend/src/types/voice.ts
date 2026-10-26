@@ -1,6 +1,8 @@
 export interface VoiceCapabilities {
   enabled: boolean
   groq_configured: boolean
+  anthropic_configured?: boolean
+  llm_provider?: 'anthropic' | 'groq' | string
   chat_model: string
   stt_model: string
   default_language: string

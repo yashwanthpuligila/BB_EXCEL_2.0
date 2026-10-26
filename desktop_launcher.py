@@ -42,12 +42,16 @@ import bb_exl_paths
 
 # Pre-load active environment configuration into process environment
 active_env_file = bb_exl_paths.resolve_active_env_file()
-if active_env_file.exists():
-    try:
-        from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+    if active_env_file.exists():
         load_dotenv(str(active_env_file), override=False)
-    except Exception:
-        pass
+    if (BACKEND_DIR / ".env").exists():
+        load_dotenv(str(BACKEND_DIR / ".env"), override=True)
+    if (SCRIPT_DIR / ".env").exists():
+        load_dotenv(str(SCRIPT_DIR / ".env"), override=True)
+except Exception:
+    pass
 
 # Windows Creation Flag for silent windowless subprocess execution
 WIN32_NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0

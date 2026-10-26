@@ -5,6 +5,30 @@ from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings
 
+def normalize_anthropic_model(model_name: str | None) -> str:
+    """Normalizes model aliases and typos (e.g. 'claude-haiku-5-5', 'hiku5.5') to exact Anthropic model IDs."""
+    if not model_name or not model_name.strip():
+        return "claude-haiku-5-5"
+    m = model_name.strip()
+    low = m.lower()
+    if any(k in low for k in ("hiku", "haiku")):
+        if any(v in low for v in ("5.5", "5-5", "5")):
+            return "claude-haiku-5-5"
+        if any(v in low for v in ("3.5", "3-5")):
+            return "claude-3-5-haiku-20241022"
+        return "claude-haiku-5-5"
+    if "sonnet" in low:
+        if any(v in low for v in ("5.5", "5-5", "5")):
+            return "claude-sonnet-5-5"
+        if "3.7" in low or "37" in low:
+            return "claude-3-7-sonnet-20250219"
+        return "claude-3-5-sonnet-20241022"
+    if "opus" in low:
+        if any(v in low for v in ("5.5", "5-5", "5")):
+            return "claude-opus-5-5"
+        return "claude-3-opus-20240229"
+    return m
+
 def resolve_active_env_file() -> str | None:
     """Find the active .env file from user AppData, executable dir, or project root."""
     appdata = os.environ.get("LOCALAPPDATA")
@@ -31,12 +55,23 @@ def resolve_active_env_file() -> str | None:
     return None
 
 active_env_path = resolve_active_env_file()
-if active_env_path:
-    try:
-        from dotenv import load_dotenv
+
+# Load env files with development priority: AppData -> root .env -> backend .env
+try:
+    from dotenv import load_dotenv
+    if active_env_path:
         load_dotenv(active_env_path, override=False)
-    except ImportError:
-        pass
+    
+    # In development mode, prioritize backend/.env and repo root .env so user edits take effect immediately
+    _repo_root_env = Path(__file__).resolve().parent.parent.parent.parent / ".env"
+    if _repo_root_env.exists():
+        load_dotenv(_repo_root_env, override=True)
+
+    _backend_env = Path(__file__).resolve().parent.parent.parent / ".env"
+    if _backend_env.exists():
+        load_dotenv(_backend_env, override=True)
+except ImportError:
+    pass
 
 def build_db_url() -> str:
     """
@@ -111,12 +146,54 @@ class Settings(BaseSettings):
     INITIAL_ADMIN_PASSWORD: str = os.getenv("INITIAL_ADMIN_PASSWORD", "")
     GOOGLE_ADMIN_EMAIL: str = os.getenv("GOOGLE_ADMIN_EMAIL", "")
 
+    # AI LLM Provider Configuration ("auto", "anthropic", "groq")
+    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "auto")
+
+    # Anthropic Claude Configuration (Claude Haiku 5.5)
+    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
+    ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
+
     # Groq AI Voice Agent Configuration
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     GROQ_CHAT_MODEL: str = os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile")
     GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
     VOICE_AGENT_ENABLED: bool = os.getenv("VOICE_AGENT_ENABLED", "true").lower() in ("true", "1", "yes")
     VOICE_DEFAULT_LANGUAGE: str = os.getenv("VOICE_DEFAULT_LANGUAGE", "en-IN")
+
+    @property
+    def is_anthropic_configured(self) -> bool:
+        """Returns True if Anthropic Claude API key is configured."""
+        return bool(self.ANTHROPIC_API_KEY and len(self.ANTHROPIC_API_KEY.strip()) > 10)
+
+    @property
+    def is_groq_configured(self) -> bool:
+        """Returns True if Groq API key is configured."""
+        return bool(self.GROQ_API_KEY and len(self.GROQ_API_KEY.strip()) > 10)
+
+    @property
+    def active_llm_provider(self) -> str:
+        """
+        Determines the active LLM provider ('anthropic' or 'groq').
+        If LLM_PROVIDER is 'anthropic', uses Anthropic Claude.
+        If LLM_PROVIDER is 'groq', uses Groq.
+        If 'auto', prefers Anthropic Claude if ANTHROPIC_API_KEY is configured, else falls back to Groq.
+        """
+        provider = (self.LLM_PROVIDER or "auto").strip().lower()
+        if provider in ("anthropic", "claude"):
+            return "anthropic"
+        if provider == "groq":
+            return "groq"
+        # auto mode
+        if self.is_anthropic_configured:
+            return "anthropic"
+        return "groq"
+
+    @property
+    def active_chat_model(self) -> str:
+        """Returns the active model name based on the selected LLM provider."""
+        if self.active_llm_provider == "anthropic":
+            return normalize_anthropic_model(self.ANTHROPIC_MODEL)
+        return self.GROQ_CHAT_MODEL
 
     @property
     def primary_admin_email(self) -> str:

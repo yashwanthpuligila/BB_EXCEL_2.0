@@ -139,16 +139,26 @@ def process_voice_turn(
     conversation_history: Optional[List[ConversationMessage]] = None
 ) -> VoiceTurnResponse:
     """
-    Processes a user transcript using Groq Llama 3.3 function calling.
+    Processes a user transcript using the active LLM provider (Anthropic Claude or Groq).
     Executes read-only queries or prepares mutations with explicit confirmation.
     """
+    if settings.active_llm_provider == "anthropic":
+        from app.services.claude_voice_service import process_claude_voice_turn
+        return process_claude_voice_turn(
+            transcript=transcript,
+            db=db,
+            user=user,
+            language=language,
+            conversation_history=conversation_history
+        )
+
     client = get_groq_client()
     if not client:
         # Fallback response explaining Groq API key requirement
         msg = (
-            "Groq API key is not configured on the backend. Please add GROQ_API_KEY to your .env file to enable the AI Voice Agent."
+            "Groq API key is not configured on the backend. Please add GROQ_API_KEY or ANTHROPIC_API_KEY to your .env file to enable the AI Voice Agent."
             if language == "en-IN"
-            else "Groq API key కాన్ఫిగర్ చేయలేదు. దయచేసి .env ఫైల్‌లో GROQ_API_KEY నమోదు చేయండి."
+            else "Groq లేదా Anthropic API key కాన్ఫిగర్ చేయలేదు. దయచేసి .env ఫైల్‌లో GROQ_API_KEY లేదా ANTHROPIC_API_KEY నమోదు చేయండి."
         )
         return VoiceTurnResponse(
             assistant_message=msg,

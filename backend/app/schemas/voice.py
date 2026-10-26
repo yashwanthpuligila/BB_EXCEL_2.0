@@ -5,7 +5,9 @@ from pydantic import BaseModel, Field
 class VoiceCapabilitiesResponse(BaseModel):
     enabled: bool = True
     groq_configured: bool = False
-    chat_model: str = "llama-3.3-70b-versatile"
+    anthropic_configured: bool = False
+    llm_provider: str = "groq"
+    chat_model: str = "claude-3-5-haiku-20241022"
     stt_model: str = "whisper-large-v3-turbo"
     default_language: str = "en-IN"
     supported_languages: List[Dict[str, str]] = [

@@ -29,14 +29,19 @@ async def get_voice_capabilities(
 ):
     """
     Returns voice assistant capabilities, supported languages, models,
-    and whether Groq API credentials are configured.
+    and whether AI credentials (Anthropic Claude / Groq) are configured.
     """
-    is_groq_ready = bool(settings.GROQ_API_KEY and len(settings.GROQ_API_KEY.strip()) > 10)
+    active_provider = settings.active_llm_provider
+    is_groq_ready = settings.is_groq_configured
+    is_anthropic_ready = settings.is_anthropic_configured
+    is_active_ready = is_anthropic_ready if active_provider == "anthropic" else is_groq_ready
     
     return VoiceCapabilitiesResponse(
         enabled=settings.VOICE_AGENT_ENABLED,
-        groq_configured=is_groq_ready,
-        chat_model=settings.GROQ_CHAT_MODEL,
+        groq_configured=is_active_ready or is_groq_ready,
+        anthropic_configured=is_anthropic_ready,
+        llm_provider=active_provider,
+        chat_model=settings.active_chat_model,
         stt_model=settings.GROQ_STT_MODEL,
         default_language=settings.VOICE_DEFAULT_LANGUAGE,
         supported_languages=[

@@ -267,7 +267,8 @@ def test_expired_pending_action():
 
 def test_voice_turn_unconfigured_key_fallback():
     cookies = get_auth_cookies()
-    with patch("app.services.groq_voice_service.get_groq_client", return_value=None):
+    with patch("app.services.groq_voice_service.get_groq_client", return_value=None), \
+         patch("app.services.claude_voice_service.get_anthropic_client", return_value=None):
         res = client.post(
             "/api/voice/turn",
             json={"transcript": "Show today sales", "language": "en-IN"},
@@ -275,11 +276,12 @@ def test_voice_turn_unconfigured_key_fallback():
         )
         assert res.status_code == 200
         data = res.json()
-        assert "Groq API key" in data["assistant_message"]
+        assert "API key" in data["assistant_message"]
 
 def test_voice_turn_telugu_fallback():
     cookies = get_auth_cookies()
-    with patch("app.services.groq_voice_service.get_groq_client", return_value=None):
+    with patch("app.services.groq_voice_service.get_groq_client", return_value=None), \
+         patch("app.services.claude_voice_service.get_anthropic_client", return_value=None):
         res = client.post(
             "/api/voice/turn",
             json={"transcript": "ఈ రోజు సేల్స్ ఎంత?", "language": "te-IN"},
@@ -287,4 +289,4 @@ def test_voice_turn_telugu_fallback():
         )
         assert res.status_code == 200
         data = res.json()
-        assert "Groq API key" in data["assistant_message"]
+        assert "API key" in data["assistant_message"]

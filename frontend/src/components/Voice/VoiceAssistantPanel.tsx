@@ -271,7 +271,11 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
                 {capabilities?.groq_configured ? (
                   <span className="flex items-center gap-1 text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-semibold border border-emerald-200">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Groq Online
+                    {capabilities?.llm_provider === 'anthropic'
+                      ? (capabilities?.chat_model?.includes('5-5') || capabilities?.chat_model?.includes('5.5'))
+                        ? 'Claude Haiku 5.5'
+                        : 'Claude Haiku'
+                      : 'Groq Online'}
                   </span>
                 ) : (
                   <span className="text-[10px] bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full font-semibold border border-amber-200">
@@ -424,7 +428,9 @@ export const VoiceAssistantPanel: React.FC<VoiceAssistantPanelProps> = ({
                 <span className="w-1.5 h-1.5 bg-[#2F66F6] rounded-full animate-bounce [animation-delay:0.2s]" />
                 <span className="w-1.5 h-1.5 bg-[#2F66F6] rounded-full animate-bounce [animation-delay:0.4s]" />
               </div>
-              <span>Processing with Groq LLM & querying ERP…</span>
+              <span>
+                Processing with {capabilities?.llm_provider === 'anthropic' ? 'Claude Haiku 5.5' : 'Groq LLM'} & querying ERP…
+              </span>
             </div>
           )}
 

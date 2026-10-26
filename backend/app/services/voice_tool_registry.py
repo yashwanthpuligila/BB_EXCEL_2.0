@@ -202,6 +202,21 @@ GROQ_TOOLS_SPEC = [
     }
 ]
 
+def get_anthropic_tools_spec() -> List[Dict[str, Any]]:
+    """
+    Converts standard OpenAI function definitions to Anthropic Claude tool specifications.
+    Anthropic uses 'name', 'description', and 'input_schema'.
+    """
+    anthropic_tools = []
+    for item in GROQ_TOOLS_SPEC:
+        fn = item.get("function", {})
+        anthropic_tools.append({
+            "name": fn.get("name"),
+            "description": fn.get("description", ""),
+            "input_schema": fn.get("parameters", {"type": "object", "properties": {}})
+        })
+    return anthropic_tools
+
 # -----------------------------------------------------------------------------
 # Tool Execution Functions
 # -----------------------------------------------------------------------------
