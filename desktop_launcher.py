@@ -267,17 +267,14 @@ def activate_existing_window() -> bool:
         except Exception:
             pass
 
-    # Fallback: focus via msedge --app
-    edge_paths = [
-        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-    ]
-    edge_exe = next((p for p in edge_paths if p.exists()), None)
-    if edge_exe:
-        profile_dir = bb_exl_paths.get_edge_profile_dir()
-        run_cmd([str(edge_exe), f"--app={FRONTEND_URL}", f"--user-data-dir={profile_dir}"])
+    # Fallback: open via default browser / ShellExecute
+    try:
+        os.startfile(FRONTEND_URL)
         return True
-    return False
+    except Exception:
+        import webbrowser
+        webbrowser.open(FRONTEND_URL)
+        return True
 
 def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
     """Check if TCP port is already open/in use."""
@@ -505,14 +502,26 @@ def start_bundled_postgres(host: str = "127.0.0.1", port: int = 5432) -> bool:
         "-o", f"-p {port} -k \"\"",
         "start"
     ]
+    flags = (subprocess.CREATE_NO_WINDOW | 0x01000000 | 0x00000200) if sys.platform == "win32" else 0
     try:
-        res = run_cmd(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=15
-        )
+        try:
+            res = run_cmd(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                creationflags=flags
+            )
+        except PermissionError:
+            res = run_cmd(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                creationflags=subprocess.CREATE_NO_WINDOW
+            )
         if res.returncode != 0:
             log_warn(f"pg_ctl start returned code {res.returncode}. Checking connectivity...")
 
@@ -683,7 +692,7 @@ def ensure_application_database() -> bool:
         log_warn(f"Database readiness notice: {e}")
         return True
 
-WIN32_DETACHED = (subprocess.CREATE_NO_WINDOW | 0x00000008 | 0x00000200) if sys.platform == "win32" else 0
+WIN32_DETACHED = (subprocess.CREATE_NO_WINDOW | 0x01000000 | 0x00000200) if sys.platform == "win32" else 0
 
 def start_backend_process() -> bool:
     """Launch the FastAPI backend process in the background with tracked PID."""
@@ -697,13 +706,22 @@ def start_backend_process() -> bool:
     else:
         cmd = [sys.executable, str(Path(__file__).resolve()), "--serve"]
 
-    proc = subprocess.Popen(
-        cmd,
-        stdout=log_out,
-        stderr=subprocess.STDOUT,
-        stdin=subprocess.DEVNULL,
-        creationflags=WIN32_DETACHED
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log_out,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            creationflags=WIN32_DETACHED
+        )
+    except PermissionError:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log_out,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        )
     pid_file = bb_exl_paths.get_backend_pid_file()
     pid_file.parent.mkdir(parents=True, exist_ok=True)
     pid_file.write_text(str(proc.pid), encoding="utf-8")
@@ -733,8 +751,10 @@ def wait_for_backend_health(timeout_seconds: int = 30) -> bool:
 def open_desktop_window(mode: str = "auto") -> int:
     """
     Launch BB_EXL in Microsoft Edge Application Mode with dedicated profile.
-    Falls back to default browser if Edge is absent.
-    Blocks until the application window is closed.
+    Falls back to default browser if Edge is absent or fails.
+    Returns:
+      0 if the window process ran for a session and was closed by the user.
+      1 if the browser opened via default browser / detached.
     """
     if mode in ("auto", "edge"):
         edge_paths = [
@@ -750,21 +770,39 @@ def open_desktop_window(mode: str = "auto") -> int:
             cmd = [
                 str(edge_exe),
                 f"--app={FRONTEND_URL}",
-                f"--user-data-dir={profile_dir}",
                 "--window-size=1400,900",
                 "--no-first-run",
                 "--no-default-browser-check"
             ]
-            proc = subprocess.Popen(cmd)
-            log_success("BB_EXL Desktop Application is now active.")
-            proc.wait()
-            log_info("Application window closed.")
-            return 0
+            t_start = time.time()
+            try:
+                proc = subprocess.Popen(cmd)
+                log_success("BB_EXL Desktop Application is now active.")
+                ret = proc.wait()
+                duration = time.time() - t_start
+                log_info(f"Edge process exited with code {ret} after {duration:.2f}s.")
 
-    log_warn("Edge executable not found. Opening in default web browser...")
-    import webbrowser
-    webbrowser.open(FRONTEND_URL)
-    return 0
+                # If Edge failed or exited immediately (e.g. exit code 21), fall back to default browser!
+                if ret != 0 or duration < 1.0:
+                    log_warn(f"Edge app mode returned {ret} in {duration:.2f}s; launching in default browser...")
+                    try:
+                        os.startfile(FRONTEND_URL)
+                    except Exception:
+                        import webbrowser
+                        webbrowser.open(FRONTEND_URL)
+                    return 1
+
+                return 0
+            except Exception as e:
+                log_warn(f"Failed to launch Edge app mode: {e}")
+
+    log_warn("Opening in default web browser...")
+    try:
+        os.startfile(FRONTEND_URL)
+    except Exception:
+        import webbrowser
+        webbrowser.open(FRONTEND_URL)
+    return 1
 
 def stop_services():
     """Cleanly stop the BB_EXL backend process and any managed PostgreSQL instance."""
@@ -929,22 +967,25 @@ def main():
 
         if not args.no_window:
             profiler.start_phase("3_open_window")
-            open_desktop_window(mode=args.mode)
+            win_code = open_desktop_window(mode=args.mode)
             profiler.end_phase()
 
-            # Window closed confirmation
-            choice = show_message_box(
-                "BB_EXL — Close ERP",
-                "The BB_EXL application window was closed.\n\n"
-                "Would you like to stop the background ERP backend now?\n\n"
-                "• Click 'Yes' to stop the backend and free system memory.\n"
-                "• Click 'No' to keep the backend running in the background for instant access.",
-                0x04 | 0x20  # MB_YESNO | MB_ICONQUESTION
-            )
-            if choice == 6:
-                stop_services()
+            # Window closed confirmation (only if user actually ran and closed the window)
+            if win_code == 0:
+                choice = show_message_box(
+                    "BB_EXL — Close ERP",
+                    "The BB_EXL application window was closed.\n\n"
+                    "Would you like to stop the background ERP backend now?\n\n"
+                    "• Click 'Yes' to stop the backend and free system memory.\n"
+                    "• Click 'No' to keep the backend running in the background for instant access.",
+                    0x04 | 0x20  # MB_YESNO | MB_ICONQUESTION
+                )
+                if choice == 6:
+                    stop_services()
+                else:
+                    log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
             else:
-                log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
+                log_info("Application active in browser. Backend running in background.")
         return
 
     # 7. Cold Startup Path
@@ -969,22 +1010,25 @@ def main():
 
     if not args.no_window:
         profiler.start_phase("7_open_window")
-        open_desktop_window(mode=args.mode)
+        win_code = open_desktop_window(mode=args.mode)
         profiler.end_phase()
 
-        # Window closed confirmation
-        choice = show_message_box(
-            "BB_EXL — Close ERP",
-            "The BB_EXL application window was closed.\n\n"
-            "Would you like to stop the background ERP backend now?\n\n"
-            "• Click 'Yes' to stop the backend and free system memory.\n"
-            "• Click 'No' to keep the backend running in the background for instant access.",
-            0x04 | 0x20  # MB_YESNO | MB_ICONQUESTION
-        )
-        if choice == 6:
-            stop_services()
+        # Window closed confirmation (only if user actually ran and closed the window)
+        if win_code == 0:
+            choice = show_message_box(
+                "BB_EXL — Close ERP",
+                "The BB_EXL application window was closed.\n\n"
+                "Would you like to stop the background ERP backend now?\n\n"
+                "• Click 'Yes' to stop the backend and free system memory.\n"
+                "• Click 'No' to keep the backend running in the background for instant access.",
+                0x04 | 0x20  # MB_YESNO | MB_ICONQUESTION
+            )
+            if choice == 6:
+                stop_services()
+            else:
+                log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
         else:
-            log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
+            log_info("Application active in browser. Backend running in background.")
     else:
         log_success("Backend started in background mode.")
         return

@@ -56,7 +56,7 @@ $candidateCli = Join-Path $ScriptDir "dist\BB_EXL\BB_EXL-cli.exe"
 $localExe = Join-Path $ScriptDir "BB_EXL.exe"
 
 $targetExe = $null
-if (Test-Path $candidateCli -and ($Status -or $Stop -or $Help)) {
+if ((Test-Path $candidateCli) -and ($Status -or $Stop -or $Help)) {
     $targetExe = $candidateCli
 } elseif (Test-Path $candidateExe) {
     $targetExe = $candidateExe

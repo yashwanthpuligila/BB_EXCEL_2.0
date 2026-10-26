@@ -111,6 +111,13 @@ class Settings(BaseSettings):
     INITIAL_ADMIN_PASSWORD: str = os.getenv("INITIAL_ADMIN_PASSWORD", "")
     GOOGLE_ADMIN_EMAIL: str = os.getenv("GOOGLE_ADMIN_EMAIL", "")
 
+    # Groq AI Voice Agent Configuration
+    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    GROQ_CHAT_MODEL: str = os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile")
+    GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+    VOICE_AGENT_ENABLED: bool = os.getenv("VOICE_AGENT_ENABLED", "true").lower() in ("true", "1", "yes")
+    VOICE_DEFAULT_LANGUAGE: str = os.getenv("VOICE_DEFAULT_LANGUAGE", "en-IN")
+
     @property
     def primary_admin_email(self) -> str:
         """

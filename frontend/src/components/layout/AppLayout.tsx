@@ -2,6 +2,7 @@ import React from 'react'
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
+import { VoiceAssistantButton } from '@/components/Voice/VoiceAssistantButton'
 import { useQuery } from '@tanstack/react-query'
 import { dashboardApi } from '@/services/api'
 
@@ -24,7 +25,7 @@ export const AppLayout: React.FC = () => {
         />
 
         {/* Right Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0 h-full max-h-full bg-[#F7F8FA] overflow-hidden">
+        <div className="flex-1 flex flex-col min-w-0 h-full max-h-full bg-[#F7F8FA] overflow-hidden relative">
           {/* Top Header - Fixed & Pinned */}
           <Header />
 
@@ -34,6 +35,9 @@ export const AppLayout: React.FC = () => {
               <Outlet />
             </div>
           </main>
+
+          {/* Floating Voice Assistant Trigger */}
+          <VoiceAssistantButton />
         </div>
       </div>
     </div>
