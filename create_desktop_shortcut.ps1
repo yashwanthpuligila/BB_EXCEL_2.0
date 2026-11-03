@@ -16,8 +16,8 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 # 1. Resolve Target Executable
 if (-not $TargetPath) {
-    $candidateExe = Join-Path $ScriptDir "dist\BB_EXL\BB_EXL.exe"
-    $localExe = Join-Path $ScriptDir "BB_EXL.exe"
+    $candidateExe = Join-Path $ScriptDir "dist\BB_EXCEL\BB_EXCEL.exe"
+    $localExe = Join-Path $ScriptDir "BB_EXCEL.exe"
     $localBat = Join-Path $ScriptDir "launch.bat"
 
     if (Test-Path $candidateExe) {
@@ -27,7 +27,7 @@ if (-not $TargetPath) {
     } elseif (Test-Path $localBat) {
         $TargetPath = $localBat
     } else {
-        Write-Host "[FAIL] Could not locate BB_EXL.exe or launch.bat in $ScriptDir" -ForegroundColor Red
+        Write-Host "[FAIL] Could not locate BB_EXCEL.exe or launch.bat in $ScriptDir" -ForegroundColor Red
         exit 1
     }
 }

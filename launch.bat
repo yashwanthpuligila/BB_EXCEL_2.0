@@ -4,13 +4,13 @@ cd /d "%~dp0"
 title BB_EXL — Sri Laxmi Gayatri Traders
 
 rem If compiled distribution exists, launch it directly
-if exist "%~dp0dist\BB_EXL\BB_EXL.exe" (
-    start "" "%~dp0dist\BB_EXL\BB_EXL.exe" %*
+if exist "%~dp0dist\BB_EXCEL\BB_EXCEL.exe" (
+    start "" "%~dp0dist\BB_EXCEL\BB_EXCEL.exe" %*
     goto :eof
 )
 
-if exist "%~dp0BB_EXL.exe" (
-    start "" "%~dp0BB_EXL.exe" %*
+if exist "%~dp0BB_EXCEL.exe" (
+    start "" "%~dp0BB_EXCEL.exe" %*
     goto :eof
 )
 

@@ -1,0 +1,53 @@
+; BB Excel per-user Windows installer.
+; Values are supplied by scripts\build_windows.ps1 or the GitHub release workflow.
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+
+#ifndef SourceDir
+  #error "SourceDir must point to the staged BB_EXCEL release folder."
+#endif
+
+#ifndef OutputDir
+  #define OutputDir "..\dist"
+#endif
+
+#define AppName "BB Excel"
+#define AppPublisher "Sri Laxmi Gayatri Traders"
+#define AppExeName "BB_EXCEL.exe"
+
+[Setup]
+AppId={{F0D44EAC-8DF4-4794-97AF-8E80C64D8C69}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher={#AppPublisher}
+DefaultDirName={localappdata}\Programs\BB Excel
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir={#OutputDir}
+OutputBaseFilename=BB_EXCEL.Setup.{#AppVersion}
+SetupIconFile={#SourceDir}\app.ico
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayName={#AppName}
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+
+[Run]
+Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"

@@ -79,7 +79,7 @@ if (-not $isConnected) {
     # Check for bundled portable PostgreSQL in project or distribution
     $candidatePgsql = @(
         (Join-Path $ProjectRoot "pgsql"),
-        (Join-Path $ProjectRoot "dist\BB_EXL\pgsql"),
+        (Join-Path $ProjectRoot "dist\BB_EXCEL\pgsql"),
         (Join-Path $ScriptDir "..\pgsql")
     ) | Where-Object { Test-Path (Join-Path $_ "bin\postgres.exe") } | Select-Object -First 1
 
@@ -252,5 +252,5 @@ Write-Host "  Database Server  : $HostName`:$Port" -ForegroundColor White
 Write-Host "  Database Name    : $Database" -ForegroundColor White
 Write-Host "  Config File      : $appDataPath\.env" -ForegroundColor White
 Write-Host ""
-Write-Host "You can now launch the ERP with BB_EXL.exe or your desktop shortcut!" -ForegroundColor Green
+Write-Host "You can now launch the ERP with BB_EXCEL.exe or your desktop shortcut!" -ForegroundColor Green
 Write-Host ""

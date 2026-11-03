@@ -17,7 +17,7 @@ BB_EXL was originally configured to run in three Docker Compose containers:
 The desktop launcher (`desktop_launcher.py`) previously acted as an orchestrator for Docker Compose (`docker compose up -d`, `docker compose stop`). The user objective is to eliminate the Docker requirement entirely:
 - Copy the application to another Windows laptop.
 - Use native Windows PostgreSQL (detected, guided first-run setup).
-- Run the FastAPI backend and React frontend locally via a single-instance Windows launcher (`BB_EXL.exe`).
+- Run the FastAPI backend and React frontend locally via a single-instance Windows launcher (`BB_EXCEL.exe`).
 - Display the ERP in Microsoft Edge App Mode (`--app=http://127.0.0.1:8000`) or the default browser.
 - Guarantee zero data loss, safe data migration from the Docker volume, and clean Windows lifecycle management.
 
@@ -186,7 +186,7 @@ The desktop launcher (`desktop_launcher.py`) previously acted as an orchestrator
 
 ```mermaid
 graph TD
-    User([User: 1-Click Launch]) --> Launcher[BB_EXL.exe Windows Launcher]
+    User([User: 1-Click Launch]) --> Launcher[BB_EXCEL.exe Windows Launcher]
     Launcher --> Lock[Single-Instance Lock]
     Launcher --> Config[Resolve %LOCALAPPDATA%\\BB_EXL\\.env]
     Launcher --> PGCheck{Check Native PostgreSQL<br/>127.0.0.1:5432}

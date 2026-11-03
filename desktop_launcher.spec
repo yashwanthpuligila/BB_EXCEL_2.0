@@ -2,7 +2,7 @@
 """
 PyInstaller Specification for BB_EXL (Native Windows Architecture)
 -------------------------------------------------------------------
-Compiles desktop_launcher.py and embedded backend into dist/BB_EXL/
+Compiles desktop_launcher.py and embedded backend into dist/BB_EXCEL/
 in --onedir mode for native Windows execution without Docker.
 """
 
@@ -194,7 +194,7 @@ exe_gui = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='BB_EXL',
+    name='BB_EXCEL',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -214,7 +214,7 @@ exe_cli = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='BB_EXL-cli',
+    name='BB_EXCEL-cli',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -237,5 +237,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='BB_EXL',
+    name='BB_EXCEL',
 )

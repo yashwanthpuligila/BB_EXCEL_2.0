@@ -1,7 +1,7 @@
 # ==============================================================================
 # BB_EXL — Windows Executable Build & Release Packaging Script
 # ==============================================================================
-# Builds dist/BB_EXL/BB_EXL.exe and dist/BB_EXL/BB_EXL-cli.exe using PyInstaller
+# Builds dist/BB_EXCEL/BB_EXCEL.exe and dist/BB_EXCEL/BB_EXCEL-cli.exe using PyInstaller
 # --onedir mode, compiles React frontend to static assets, and stages the
 # complete, standalone native Windows desktop ERP package without Docker.
 # ==============================================================================
@@ -12,13 +12,21 @@ param (
     [switch]$SkipSmokeTest,
 
     [Parameter(Mandatory=$false)]
-    [switch]$CreateZip
+    [switch]$CreateInstaller,
+
+    [Parameter(Mandatory=$false)]
+    [ValidatePattern('^v?\d+(\.\d+){1,3}([-.][0-9A-Za-z.-]+)?$')]
+    [string]$Version = "0.0.0"
 )
 
 $ErrorActionPreference = 'Stop'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
 Set-Location $ProjectRoot
+
+# Git tags conventionally include a leading "v" (for example, v1.2.0), while
+# Windows file names and installer metadata use the plain numeric version.
+$Version = $Version.TrimStart('v', 'V')
 
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Cyan
@@ -135,12 +143,12 @@ Write-Host "[OK] Python syntax validation passed." -ForegroundColor Green
 # ------------------------------------------------------------------------------
 $DistDir = Join-Path $ProjectRoot "dist"
 $BuildDir = Join-Path $ProjectRoot "build"
-$TargetReleaseDir = Join-Path $DistDir "BB_EXL"
-$TargetExe = Join-Path $TargetReleaseDir "BB_EXL.exe"
-$TargetCli = Join-Path $TargetReleaseDir "BB_EXL-cli.exe"
+$TargetReleaseDir = Join-Path $DistDir "BB_EXCEL"
+$TargetExe = Join-Path $TargetReleaseDir "BB_EXCEL.exe"
+$TargetCli = Join-Path $TargetReleaseDir "BB_EXCEL-cli.exe"
 
 Write-Host "[INFO] Cleaning previous distribution artifacts..." -ForegroundColor Cyan
-Get-Process -Name "BB_EXL*", "BB_EXL-cli*" -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*$TargetReleaseDir*" } | ForEach-Object {
+Get-Process -Name "BB_EXCEL*", "BB_EXCEL-cli*" -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*$TargetReleaseDir*" } | ForEach-Object {
     Write-Host "[INFO] Stopping previous running process (PID: $($_.Id))..." -ForegroundColor Cyan
     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
@@ -279,7 +287,7 @@ if (-not $SkipSmokeTest) {
     # Smoke Test 1: --help
     $helpOutput = & $TargetCli --help 2>&1
     if ($LASTEXITCODE -eq 0 -or $helpOutput -like "*BB_EXL*") {
-        Write-Host "[OK] Smoke Test 1 passed: BB_EXL-cli.exe --help returned valid usage info." -ForegroundColor Green
+        Write-Host "[OK] Smoke Test 1 passed: BB_EXCEL-cli.exe --help returned valid usage info." -ForegroundColor Green
     } else {
         Write-Error "[FAIL] Smoke Test 1 failed: $helpOutput"
         exit 1
@@ -287,7 +295,7 @@ if (-not $SkipSmokeTest) {
 
     # Smoke Test 2: --status
     $statusOutput = & $TargetCli --status 2>&1
-    Write-Host "[OK] Smoke Test 2 passed: BB_EXL-cli.exe --status executed successfully." -ForegroundColor Green
+    Write-Host "[OK] Smoke Test 2 passed: BB_EXCEL-cli.exe --status executed successfully." -ForegroundColor Green
 }
 
 # ------------------------------------------------------------------------------
@@ -298,7 +306,7 @@ $cliHash = if (Test-Path $TargetCli) { (Get-FileHash -Path $TargetCli -Algorithm
 
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Green
-Write-Host "    BUILD SUCCEEDED: BB_EXL Windows Desktop Distribution Ready" -ForegroundColor Green
+Write-Host "    BUILD SUCCEEDED: BB_EXCEL Windows Desktop Distribution Ready" -ForegroundColor Green
 Write-Host "========================================================================" -ForegroundColor Green
 Write-Host "  Executable Path : $TargetExe" -ForegroundColor White
 Write-Host "  SHA-256 Hash    : $exeHash" -ForegroundColor White
@@ -306,15 +314,68 @@ Write-Host "  CLI Binary Path : $TargetCli" -ForegroundColor White
 Write-Host "  Release Folder  : $TargetReleaseDir" -ForegroundColor White
 
 # ------------------------------------------------------------------------------
-# 13. Release Zip Packaging
+# 13. Portable Release ZIP Packaging
 # ------------------------------------------------------------------------------
-$zipPath = Join-Path $DistDir "BB_EXL-Windows.zip"
+$zipPath = Join-Path $DistDir "BB_EXCEL.$Version.Windows.zip"
 Write-Host "[INFO] Compressing release package to: $zipPath..." -ForegroundColor Cyan
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Compress-Archive -Path "$TargetReleaseDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
 $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash
 Write-Host "[OK] Release archive created: $zipPath" -ForegroundColor Green
 Write-Host "  Archive SHA-256 : $zipHash" -ForegroundColor White
+
+# ------------------------------------------------------------------------------
+# 14. Optional Windows Installer Packaging (Inno Setup 6)
+# ------------------------------------------------------------------------------
+$installerPath = $null
+if ($CreateInstaller) {
+    $innoCandidates = @(
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+        "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+    ) | Where-Object { $_ -and (Test-Path $_) }
+
+    $iscc = $innoCandidates | Select-Object -First 1
+    if (-not $iscc) {
+        Write-Error "[FAIL] Inno Setup 6 was not found. Install it from https://jrsoftware.org/isdl.php, then run this command again."
+        exit 1
+    }
+
+    $innoScript = Join-Path $ProjectRoot "installer\BB_EXCEL.iss"
+    if (-not (Test-Path $innoScript)) {
+        Write-Error "[FAIL] Installer definition not found: $innoScript"
+        exit 1
+    }
+
+    Write-Host "[INFO] Creating Windows installer with Inno Setup..." -ForegroundColor Cyan
+    & $iscc "/DAppVersion=$Version" "/DSourceDir=$TargetReleaseDir" "/DOutputDir=$DistDir" $innoScript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "[FAIL] Inno Setup failed to create the installer."
+        exit 1
+    }
+
+    $installerPath = Join-Path $DistDir "BB_EXCEL.Setup.$Version.exe"
+    if (-not (Test-Path $installerPath)) {
+        Write-Error "[FAIL] Expected installer was not generated: $installerPath"
+        exit 1
+    }
+    $installerHash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash
+    Write-Host "[OK] Windows installer created: $installerPath" -ForegroundColor Green
+    Write-Host "  Installer SHA-256: $installerHash" -ForegroundColor White
+}
+
+# ------------------------------------------------------------------------------
+# 15. Release Checksums
+# ------------------------------------------------------------------------------
+$checksumPath = Join-Path $DistDir "BB_EXCEL.$Version.SHA256SUMS.txt"
+$checksumFiles = @($TargetExe, $zipPath)
+if ($installerPath) { $checksumFiles += $installerPath }
+
+$checksumLines = foreach ($file in $checksumFiles) {
+    $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $(Split-Path -Leaf $file)"
+}
+Set-Content -Path $checksumPath -Value $checksumLines -Encoding ascii
+Write-Host "[OK] SHA-256 checksums written: $checksumPath" -ForegroundColor Green
 
 Write-Host ""
 exit 0

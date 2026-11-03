@@ -24,7 +24,7 @@ def is_frozen() -> bool:
 def get_app_dir() -> Path:
     """
     Get the base application / release directory.
-    - If frozen (PyInstaller): The directory containing BB_EXL.exe.
+    - If frozen (PyInstaller): The directory containing BB_EXCEL.exe.
     - If development: The directory containing this file (repository root).
     """
     if is_frozen():
@@ -54,8 +54,8 @@ def get_bundled_pgsql_dir() -> Path:
     candidate = app_dir / "pgsql"
     if candidate.exists():
         return candidate
-    # Check dist/BB_EXL/pgsql if running in repository dev mode
-    dist_candidate = app_dir / "dist" / "BB_EXL" / "pgsql"
+    # Check dist/BB_EXCEL/pgsql if running in repository dev mode
+    dist_candidate = app_dir / "dist" / "BB_EXCEL" / "pgsql"
     if dist_candidate.exists():
         return dist_candidate
     # Fallback if running inside PyInstaller onefile/temporary extraction

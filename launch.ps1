@@ -50,10 +50,10 @@ if ($Help) {
     exit 0
 }
 
-# 1. Check for compiled BB_EXL.exe
-$candidateExe = Join-Path $ScriptDir "dist\BB_EXL\BB_EXL.exe"
-$candidateCli = Join-Path $ScriptDir "dist\BB_EXL\BB_EXL-cli.exe"
-$localExe = Join-Path $ScriptDir "BB_EXL.exe"
+# 1. Check for compiled BB_EXCEL.exe
+$candidateExe = Join-Path $ScriptDir "dist\BB_EXCEL\BB_EXCEL.exe"
+$candidateCli = Join-Path $ScriptDir "dist\BB_EXCEL\BB_EXCEL-cli.exe"
+$localExe = Join-Path $ScriptDir "BB_EXCEL.exe"
 
 $targetExe = $null
 if ((Test-Path $candidateCli) -and ($Status -or $Stop -or $Help)) {
@@ -85,7 +85,7 @@ if ($targetExe) {
 # 2. Fallback to Python runner in dev environment
 $pythonCmd = Get-Command "python" -ErrorAction SilentlyContinue
 if (-not $pythonCmd) {
-    Write-Host "[ERROR] Neither BB_EXL.exe nor Python was found." -ForegroundColor Red
+    Write-Host "[ERROR] Neither BB_EXCEL.exe nor Python was found." -ForegroundColor Red
     exit 1
 }
 

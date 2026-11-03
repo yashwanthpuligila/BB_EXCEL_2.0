@@ -15,7 +15,7 @@ BB_EXL is a multi-tier local ERP system running on:
 - **Database:** PostgreSQL 16 Alpine in container `bb_exl_postgres` (port 5432) with named volume `bb_excel_postgres_data`.
 - **Desktop Window:** Microsoft Edge in App Mode (`--app=http://localhost:3000`) with custom isolated profile directory `%LOCALAPPDATA%\BB_EXL\edge_profile`, with a fallback to the default web browser.
 
-This audit evaluates the repository against production packaging requirements (`dist/BB_EXL/BB_EXL.exe` via PyInstaller `--onedir`) while guaranteeing complete database safety, zero risk of data loss, secure secrets management, and seamless offline/LAN operation.
+This audit evaluates the repository against production packaging requirements (`dist/BB_EXCEL/BB_EXCEL.exe` via PyInstaller `--onedir`) while guaranteeing complete database safety, zero risk of data loss, secure secrets management, and seamless offline/LAN operation.
 
 ---
 
@@ -26,7 +26,7 @@ Currently, there are two separate entry points in the repository:
 1. `launch.bat` (batch script calling `launch.ps1` via PowerShell).
 2. `desktop_launcher.py` (Python script providing standalone orchestration and window management).
 
-For the compiled distribution, the planned entry point is `dist/BB_EXL/BB_EXL.exe`, built from `desktop_launcher.py` and delegating to PowerShell/Docker orchestration through a modular helper architecture.
+For the compiled distribution, the planned entry point is `dist/BB_EXCEL/BB_EXCEL.exe`, built from `desktop_launcher.py` and delegating to PowerShell/Docker orchestration through a modular helper architecture.
 
 ### 2. What does `launch.bat` execute?
 In [`launch.bat`](file:///d:/BB_EXCEL/launch.bat#L1-L12):
@@ -71,7 +71,7 @@ It switches to the batch directory, updates the console window title, bypasses P
 - Neither script contains hardcoded development machine paths (such as `D:\BB_EXCEL`).
 - Both locate files relative to their own script location (`__file__` or `$MyInvocation.MyCommand.Path`).
 - **Packaging Risk:** In `desktop_launcher.py`, using `Path(__file__)` directly fails or behaves unpredictably when frozen by PyInstaller. When frozen, `sys.frozen` is `True` and the executable directory must be resolved via `Path(sys.executable).resolve().parent`.
-- **Environment Risk:** Storing `.env` directly in the installation directory fails if `dist/BB_EXL/` is installed into a read-only directory (e.g. `C:\Program Files\`). Mutable configuration and runtime logs belong in `%LOCALAPPDATA%\BB_EXL\`.
+- **Environment Risk:** Storing `.env` directly in the installation directory fails if `dist/BB_EXCEL/` is installed into a read-only directory (e.g. `C:\Program Files\`). Mutable configuration and runtime logs belong in `%LOCALAPPDATA%\BB_EXL\`.
 
 ### 5. Which command-line flags are actually implemented?
 - In [`desktop_launcher.py`](file:///d:/BB_EXCEL/desktop_launcher.py#L292-L299):
@@ -200,7 +200,7 @@ The launcher executable relies on running `docker compose` to orchestrate servic
 - `backend/` directory (for Docker build context)
 - `frontend/` directory (for Docker build context)
 - `launch.ps1` (for PowerShell execution fallback)
-These files must be placed alongside the executable inside `dist/BB_EXL/` without bundling sensitive files (`.git`, `.env`, node_modules, Python venvs).
+These files must be placed alongside the executable inside `dist/BB_EXCEL/` without bundling sensitive files (`.git`, `.env`, node_modules, Python venvs).
 
 ---
 

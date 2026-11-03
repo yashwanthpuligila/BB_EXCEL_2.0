@@ -60,7 +60,7 @@ BB_EXL runs directly on Windows without Docker Desktop, WSL2, or container overh
 
 ```mermaid
 graph TD
-    User([User: 1-Click Launch]) --> Launcher[BB_EXL.exe Windows Launcher]
+    User([User: 1-Click Launch]) --> Launcher[BB_EXCEL.exe Windows Launcher]
     Launcher --> Lock[Single-Instance Lock<br/>%LOCALAPPDATA%\\BB_EXL\\runtime\\bb_exl.lock]
     Launcher --> Config[Active Config<br/>%LOCALAPPDATA%\\BB_EXL\\.env]
     Launcher --> PGCheck{Check Native PostgreSQL<br/>127.0.0.1:5432}
@@ -83,7 +83,7 @@ graph TD
 
 ## 🚀 Quick Start (1-Click Launch)
 
-1. Double-click `BB_EXL.exe` (or your desktop shortcut / `launch.bat`).
+1. Double-click `BB_EXCEL.exe` (or your desktop shortcut / `launch.bat`).
 2. The launcher automatically:
    - Verifies the native PostgreSQL server is answering on `127.0.0.1:5432`.
    - Starts the background FastAPI server on `127.0.0.1:8000`.
@@ -117,7 +117,7 @@ graph TD
 To deploy BB_EXL onto a clean Windows laptop:
 
 ### Step 1: Copy Application Package
-Copy the `dist/BB_EXL/` release folder or extract `dist/BB_EXL-Windows.zip` to your desired location (e.g., `C:\BB_EXL\` or `D:\BB_EXL\`).
+Run the recommended `BB_EXCEL.Setup.<version>.exe` installer, or extract `BB_EXCEL.<version>.Windows.zip` to your desired location (for example, `C:\BB_EXCEL\`).
 
 ### Step 2: Install Native PostgreSQL
 1. Run the PostgreSQL 16 Windows installer.
@@ -247,17 +247,17 @@ Google OAuth is fully supported and verified:
 ## 🖥️ Command-Line Interface Reference
 
 The application distribution includes two executables:
-- `BB_EXL.exe`: Windowed GUI executable for normal desktop launches (no console window flash).
-- `BB_EXL-cli.exe`: Console CLI executable for terminal usage, scripts, and status inspection.
+- `BB_EXCEL.exe`: Windowed GUI executable for normal desktop launches (no console window flash).
+- `BB_EXCEL-cli.exe`: Console CLI executable for terminal usage, scripts, and status inspection.
 
 | Command | Description |
 | :--- | :--- |
-| `BB_EXL.exe` | Standard 1-click launch. Starts backend, verifies PostgreSQL, and opens Edge. |
-| `BB_EXL-cli.exe --help` | Display command-line usage and help. |
-| `BB_EXL-cli.exe --status` | Report database readiness, backend health, and table record counts. |
-| `BB_EXL-cli.exe --stop` | Cleanly terminate the background BB_EXL backend process. |
-| `BB_EXL.exe --no-window` | Start the backend server in background without opening Edge. |
-| `BB_EXL.exe --window-only` | Open application window without starting secondary backend process. |
+| `BB_EXCEL.exe` | Standard 1-click launch. Starts backend, verifies PostgreSQL, and opens Edge. |
+| `BB_EXCEL-cli.exe --help` | Display command-line usage and help. |
+| `BB_EXCEL-cli.exe --status` | Report database readiness, backend health, and table record counts. |
+| `BB_EXCEL-cli.exe --stop` | Cleanly terminate the background BB_EXL backend process. |
+| `BB_EXCEL.exe --no-window` | Start the backend server in background without opening Edge. |
+| `BB_EXCEL.exe --window-only` | Open application window without starting secondary backend process. |
 
 ---
 
@@ -266,17 +266,33 @@ The application distribution includes two executables:
 To compile the standalone Windows executable and create the distribution archive:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -CreateZip
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.0.0 -CreateInstaller
 ```
 
 ### The automated build pipeline:
 1. Verifies Windows OS, Python 3.11+, and Node.js.
 2. Builds the React production bundle (`npm run build` in `frontend/`).
-3. Compiles the FastAPI backend and launcher into `dist/BB_EXL/` via PyInstaller.
+3. Compiles the FastAPI backend and launcher into `dist/BB_EXCEL/` via PyInstaller.
 4. Stages frontend assets, scripts, and documentation using an explicit allow-list.
 5. Verifies zero `.env` files, passwords, or dev caches are packaged.
 6. Runs CLI smoke tests (`--help`, `--status`).
-7. Creates `dist/BB_EXL-Windows.zip` with SHA-256 hash.
+7. Creates `dist/BB_EXCEL.1.0.0.Windows.zip` with SHA-256 hash.
+8. Creates `dist/BB_EXCEL.Setup.1.0.0.exe`, a per-user Windows installer that adds Start menu and optional desktop shortcuts.
+
+### Publishing a GitHub Release
+
+Push a version tag to publish the installer, portable ZIP, and checksums automatically:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The GitHub Actions workflow builds the release on a clean Windows runner and uploads these assets to the matching GitHub Release:
+
+- `BB_EXCEL.Setup.1.0.0.exe` — recommended Windows installer.
+- `BB_EXCEL.1.0.0.Windows.zip` — portable package containing `BB_EXCEL.exe`.
+- `BB_EXCEL.1.0.0.SHA256SUMS.txt` — SHA-256 integrity checksums.
 
 ---
 
@@ -295,7 +311,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -CreateZip
    - Verify port `5432` is not blocked by Windows Defender Firewall.
 
 2. **"Port 8000 is occupied"**:
-   - Check if an earlier BB_EXL instance is still running: run `BB_EXL-cli.exe --stop`.
+   - Check if an earlier BB_EXL instance is still running: run `BB_EXCEL-cli.exe --stop`.
    - To use an alternate port, edit `PORT=8080` in `%LOCALAPPDATA%\BB_EXL\.env`.
 
 3. **Resetting Forgotten Admin Password**:
