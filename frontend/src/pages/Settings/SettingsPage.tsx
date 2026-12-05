@@ -1,118 +1,234 @@
-import React, { useState } from 'react'
-import {
-  Building2,
-  Users,
-  FileSpreadsheet,
-  Database,
-  Save,
-  UserPlus,
-  Download,
-  Upload,
-  CheckCircle2
-} from 'lucide-react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Building2, Users, FileSpreadsheet, Database, Save, UserPlus, Download, Upload, CheckCircle2, Lock } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { settingsApi, authApi, reportsApi } from '@/services/api'
+import type { BusinessSettings } from '@/types'
 import { useAuth } from '@/hooks/useAuth'
+import { cn } from '@/lib/utils'
+import { getApiErrorMessage } from '@/lib/errors'
+import { EmptyState, ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/States'
+import { useUnsavedChangesGuard } from '@/hooks/useUiHelpers'
 import { toast } from 'sonner'
+
+type TabId = 'business' | 'users' | 'excel' | 'db'
+
+const EMPTY_BUSINESS: Partial<BusinessSettings> = {
+  business_name: '',
+  owner_name: '',
+  gstin: '',
+  phone: '',
+  email: '',
+  address: '',
+  city: '',
+  state: 'Telangana',
+  state_code: '36',
+  bank_name: '',
+  account_number: '',
+  ifsc_code: '',
+  invoice_prefix: 'INV',
+  terms_and_conditions: '',
+}
+
+const BUSINESS_KEYS = Object.keys(EMPTY_BUSINESS) as (keyof BusinessSettings)[]
+const pickBusiness = (b: Partial<BusinessSettings>) =>
+  Object.fromEntries(BUSINESS_KEYS.map((k) => [k, (b[k] ?? '') as string])) as Record<keyof BusinessSettings, string>
+
+/** Labelled text input used across the business form. */
+const TextField: React.FC<{
+  label: string
+  value: string
+  onChange: (v: string) => void
+  disabled?: boolean
+  required?: boolean
+  error?: string
+  type?: string
+  placeholder?: string
+  className?: string
+  inputClassName?: string
+  hint?: string
+  maxLength?: number
+}> = ({ label, value, onChange, disabled, required, error, type = 'text', placeholder, className, inputClassName, hint, maxLength }) => {
+  const id = useId()
+  const describedBy = error ? `${id}-err` : hint ? `${id}-hint` : undefined
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="field-label">
+        {label}
+        {required && ' *'}
+      </label>
+      <input
+        id={id}
+        type={type}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        className={cn('field-input', inputClassName)}
+      />
+      {error ? (
+        <p id={`${id}-err`} className="field-error">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="field-hint">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}
 
 export const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient()
   const { user } = useAuth()
-  const [activeTab, setActiveTab] = useState<'business' | 'users' | 'excel' | 'db'>('business')
+  const isAdmin = user?.role === 'ADMIN'
+  const [searchParams, setSearchParams] = useSearchParams()
+  const inviteEmailId = useId()
+  const inviteRoleId = useId()
+  const fileInputId = useId()
+  const addressId = useId()
+  const termsId = useId()
 
-  // Business Settings Query
-  const { data: business } = useQuery({
-    queryKey: ['businessSettings'],
-    queryFn: settingsApi.get,
-  })
+  const tabs = useMemo(
+    () =>
+      [
+        { id: 'business' as const, label: 'Business profile', icon: Building2 },
+        ...(isAdmin ? [{ id: 'users' as const, label: 'Users', icon: Users }] : []),
+        { id: 'excel' as const, label: 'Excel import / export', icon: FileSpreadsheet },
+        { id: 'db' as const, label: 'Database', icon: Database },
+      ],
+    [isAdmin]
+  )
+  const requestedTab = searchParams.get('tab') as TabId | null
+  const activeTab: TabId = tabs.some((t) => t.id === requestedTab) ? (requestedTab as TabId) : 'business'
+  const setActiveTab = (id: TabId) => setSearchParams(id === 'business' ? {} : { tab: id }, { replace: true })
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
-  // Users List Query
-  const { data: usersList = [] } = useQuery({
-    queryKey: ['usersList'],
-    queryFn: authApi.listUsers,
-    enabled: user?.role === 'ADMIN',
-  })
+  const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
+    let next = -1
+    if (e.key === 'ArrowRight') next = (index + 1) % tabs.length
+    else if (e.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = tabs.length - 1
+    if (next < 0) return
+    e.preventDefault()
+    setActiveTab(tabs[next].id)
+    tabRefs.current[tabs[next].id]?.focus()
+  }
 
-  // Database Diagnostics Query
-  const { data: dbStatus } = useQuery({
-    queryKey: ['databaseStatus'],
-    queryFn: settingsApi.getDatabase,
-  })
+  // ---- Business profile -------------------------------------------------------
+  const {
+    data: business,
+    isLoading: isBusinessLoading,
+    isError: isBusinessError,
+    error: businessError,
+    refetch: refetchBusiness,
+  } = useQuery({ queryKey: ['businessSettings'], queryFn: settingsApi.get })
 
-  // Business Form State
-  const [businessForm, setBusinessForm] = useState<any>({
-    business_name: '',
-    owner_name: '',
-    gstin: '',
-    phone: '',
-    email: '',
-    address: '',
-    city: '',
-    state: 'Telangana',
-    state_code: '36',
-    bank_name: '',
-    account_number: '',
-    ifsc_code: '',
-    invoice_prefix: 'INV',
-    terms_and_conditions: '',
-  })
+  const [businessForm, setBusinessForm] = useState(() => pickBusiness(EMPTY_BUSINESS))
+  const [savedBusiness, setSavedBusiness] = useState<string | null>(null)
+  const [businessErrors, setBusinessErrors] = useState<{ business_name?: string }>({})
 
-  // Load business into form when fetched
-  React.useEffect(() => {
-    if (business && !businessForm.business_name) {
-      setBusinessForm({ ...business })
-    }
-  }, [business, businessForm.business_name])
+  useEffect(() => {
+    if (!business) return
+    const loaded = pickBusiness(business)
+    setBusinessForm(loaded)
+    setSavedBusiness(JSON.stringify(loaded))
+  }, [business])
 
-  // Update Settings Mutation
+  const businessDirty = savedBusiness !== null && JSON.stringify(businessForm) !== savedBusiness
+  useUnsavedChangesGuard(businessDirty, 'Your business profile changes are not saved. Leave and discard them?')
+
+  const setBiz = (key: keyof BusinessSettings) => (v: string) => {
+    setBusinessForm((f) => ({ ...f, [key]: v }))
+    if (key === 'business_name' && businessErrors.business_name) setBusinessErrors({})
+  }
+
   const updateSettingsMutation = useMutation({
     mutationFn: settingsApi.update,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['businessSettings'] })
-      toast.success('Business settings saved successfully!')
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['businessSettings'], saved)
+      setSavedBusiness(JSON.stringify(pickBusiness(saved)))
+      toast.success('Business profile saved.')
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to update settings.')
-    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save the business profile.')),
   })
 
-  // Invite User State
+  const submitBusiness = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!businessForm.business_name.trim()) {
+      setBusinessErrors({ business_name: 'Enter the business name shown on invoices.' })
+      return
+    }
+    updateSettingsMutation.mutate({
+      ...businessForm,
+      business_name: businessForm.business_name.trim(),
+      gstin: businessForm.gstin.trim().toUpperCase(),
+      ifsc_code: businessForm.ifsc_code.trim().toUpperCase(),
+      invoice_prefix: businessForm.invoice_prefix.trim().toUpperCase() || 'INV',
+    } as unknown as Partial<BusinessSettings>)
+  }
+
+  // ---- Users ------------------------------------------------------------------
+  const {
+    data: usersList = [],
+    isLoading: isUsersLoading,
+    isError: isUsersError,
+    error: usersError,
+    refetch: refetchUsers,
+  } = useQuery({
+    queryKey: ['usersList'],
+    queryFn: authApi.listUsers,
+    enabled: isAdmin && activeTab === 'users',
+  })
+
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState('STAFF')
+  const [inviteError, setInviteError] = useState('')
 
   const inviteMutation = useMutation({
-    mutationFn: (variables: { email: string; role: string }) =>
-      authApi.inviteUser(variables.email, variables.role),
+    mutationFn: (v: { email: string; role: string }) => authApi.inviteUser(v.email, v.role),
     onSuccess: (data: any) => {
-      toast.success(data.message || 'Invitation sent.')
+      toast.success(data?.message || 'Invitation created.')
       setInviteEmail('')
       queryClient.invalidateQueries({ queryKey: ['usersList'] })
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to invite user.')
-    },
+    onError: (err) => setInviteError(getApiErrorMessage(err, 'Could not create the invitation.')),
   })
 
-  // Excel Import Preview State
+  const submitInvite = (e: React.FormEvent) => {
+    e.preventDefault()
+    const email = inviteEmail.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setInviteError('Enter a valid email address.')
+      return
+    }
+    setInviteError('')
+    inviteMutation.mutate({ email, role: inviteRole })
+  }
+
+  // ---- Excel import -----------------------------------------------------------
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importPreview, setImportPreview] = useState<any>(null)
   const [isUploading, setIsUploading] = useState(false)
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = '' // allow choosing the same file again
     if (!file) return
-
     setImportFile(file)
     const formData = new FormData()
     formData.append('file', file)
-
     try {
       setIsUploading(true)
       const preview = await reportsApi.previewImportCustomers(formData)
       setImportPreview(preview)
-      toast.info(`Found ${preview.total_rows} rows in uploaded sheet.`)
-    } catch (err: any) {
-      toast.error(err.response?.data?.detail || 'Failed to process Excel file.')
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not read that Excel file.'))
       setImportPreview(null)
     } finally {
       setIsUploading(false)
@@ -124,387 +240,319 @@ export const SettingsPage: React.FC = () => {
     try {
       setIsUploading(true)
       const res = await reportsApi.confirmImportCustomers(importPreview.rows)
-      toast.success(res.message || 'Import successful!')
+      toast.success(res?.message || 'Customers imported.')
       setImportPreview(null)
       setImportFile(null)
       queryClient.invalidateQueries({ queryKey: ['customers'] })
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-    } catch (err: any) {
-      toast.error(err.response?.data?.detail || 'Import failed.')
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Import failed.'))
     } finally {
       setIsUploading(false)
     }
   }
 
+  // ---- Database ---------------------------------------------------------------
+  const {
+    data: dbStatus,
+    isLoading: isDbLoading,
+    isError: isDbError,
+    error: dbError,
+    refetch: refetchDb,
+  } = useQuery({
+    queryKey: ['databaseStatus'],
+    queryFn: settingsApi.getDatabase,
+    enabled: activeTab === 'db',
+  })
+
+  const bizDisabled = !isAdmin || updateSettingsMutation.isPending
+
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Bar */}
-      <div>
-        <h1 className="text-[26px] font-bold text-[#111827] tracking-tight">ERP Settings</h1>
-        <p className="text-[12px] text-[#6B7280] mt-0.5">
-          Configure business details, team access, and data backups
-        </p>
+      <PageHeader title="Settings" description="Business details, team access, Excel files and your database." />
+
+      {/* Tabs */}
+      <div role="tablist" aria-label="Settings sections" className="flex items-center gap-1.5 border-b border-[#EEF0F4] pb-2 overflow-x-auto">
+        {tabs.map((t, i) => {
+          const Icon = t.icon
+          const selected = activeTab === t.id
+          return (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[t.id] = el
+              }}
+              id={`settings-tab-${t.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={`settings-panel-${t.id}`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setActiveTab(t.id)}
+              onKeyDown={(e) => onTabKeyDown(e, i)}
+              className={cn(
+                'px-4 py-2 rounded-full text-[13px] font-semibold transition-colors flex items-center gap-2 whitespace-nowrap',
+                selected ? 'bg-[#EAF1FF] text-[#1E4DD8]' : 'text-[#4B5563] hover:text-[#111827] hover:bg-[#F5F7FA]'
+              )}
+            >
+              <Icon className="w-4 h-4" aria-hidden="true" />
+              {t.label}
+            </button>
+          )
+        })}
       </div>
 
-      {/* Tabs Row */}
-      <div className="flex items-center gap-2 border-b border-[#EEF0F4] pb-2">
-        <button
-          onClick={() => setActiveTab('business')}
-          className={`px-4 py-2 rounded-full text-[13px] font-semibold transition-all flex items-center gap-2 ${
-            activeTab === 'business'
-              ? 'bg-[#EAF1FF] text-[#2F66F6]'
-              : 'text-[#6B7280] hover:text-[#111827]'
-          }`}
-        >
-          <Building2 className="w-4 h-4" />
-          Business Profile
-        </button>
-
-        <button
-          onClick={() => setActiveTab('users')}
-          className={`px-4 py-2 rounded-full text-[13px] font-semibold transition-all flex items-center gap-2 ${
-            activeTab === 'users'
-              ? 'bg-[#EAF1FF] text-[#2F66F6]'
-              : 'text-[#6B7280] hover:text-[#111827]'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          User Management
-        </button>
-
-        <button
-          onClick={() => setActiveTab('excel')}
-          className={`px-4 py-2 rounded-full text-[13px] font-semibold transition-all flex items-center gap-2 ${
-            activeTab === 'excel'
-              ? 'bg-[#EAF1FF] text-[#2F66F6]'
-              : 'text-[#6B7280] hover:text-[#111827]'
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          Excel Import / Export
-        </button>
-
-        <button
-          onClick={() => setActiveTab('db')}
-          className={`px-4 py-2 rounded-full text-[13px] font-semibold transition-all flex items-center gap-2 ${
-            activeTab === 'db'
-              ? 'bg-[#EAF1FF] text-[#2F66F6]'
-              : 'text-[#6B7280] hover:text-[#111827]'
-          }`}
-        >
-          <Database className="w-4 h-4" />
-          Database &amp; Diagnostics
-        </button>
-      </div>
-
-      {/* Tab 1: Business Profile */}
+      {/* Business profile */}
       {activeTab === 'business' && (
-        <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              updateSettingsMutation.mutate(businessForm)
-            }}
-            className="flex flex-col gap-4 max-w-2xl"
-          >
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Business Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={businessForm.business_name}
-                  onChange={(e) =>
-                    setBusinessForm({ ...businessForm, business_name: e.target.value })
-                  }
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
+        <section id="settings-panel-business" role="tabpanel" aria-labelledby="settings-tab-business" className="card p-6">
+          {isBusinessLoading ? (
+            <LoadingState label="Loading business profile…" />
+          ) : isBusinessError ? (
+            <ErrorState title="Couldn't load the business profile" error={businessError} onRetry={() => refetchBusiness()} />
+          ) : (
+            <form onSubmit={submitBusiness} noValidate className="flex flex-col gap-5 max-w-3xl">
+              {!isAdmin && (
+                <p className="flex items-center gap-2 rounded-[12px] border border-[#E2E5EB] bg-[#F9FAFB] px-3.5 py-2.5 text-[12.5px] text-[#4B5563]">
+                  <Lock className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+                  Only administrators can change the business profile.
+                </p>
+              )}
+
+              <fieldset className="grid grid-cols-1 md:grid-cols-2 gap-4" disabled={bizDisabled}>
+                <legend className="text-[14px] font-bold text-[#111827] mb-3 md:col-span-2">Business details</legend>
+                <TextField label="Business name" required value={businessForm.business_name} onChange={setBiz('business_name')} error={businessErrors.business_name} />
+                <TextField label="Owner / contact name" value={businessForm.owner_name} onChange={setBiz('owner_name')} />
+                <TextField label="GSTIN" value={businessForm.gstin} onChange={setBiz('gstin')} inputClassName="uppercase font-mono" maxLength={15} />
+                <TextField label="Phone" type="tel" value={businessForm.phone} onChange={setBiz('phone')} />
+                <TextField label="Email" type="email" value={businessForm.email} onChange={setBiz('email')} />
+                <TextField label="City" value={businessForm.city} onChange={setBiz('city')} />
+                <div className="grid grid-cols-3 gap-2">
+                  <TextField label="State" value={businessForm.state} onChange={setBiz('state')} className="col-span-2" />
+                  <TextField label="State code" value={businessForm.state_code} onChange={setBiz('state_code')} inputClassName="font-mono text-center" maxLength={2} />
+                </div>
+                <TextField
+                  label="Invoice number prefix"
+                  value={businessForm.invoice_prefix}
+                  onChange={setBiz('invoice_prefix')}
+                  inputClassName="uppercase font-mono"
+                  maxLength={10}
+                  hint="Used at the start of new invoice numbers, e.g. INV-…"
                 />
-              </div>
-
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Owner / Contact Name
-                </label>
-                <input
-                  type="text"
-                  value={businessForm.owner_name || ''}
-                  onChange={(e) => setBusinessForm({ ...businessForm, owner_name: e.target.value })}
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Phone Number
-                </label>
-                <input
-                  type="text"
-                  value={businessForm.phone || ''}
-                  onChange={(e) => setBusinessForm({ ...businessForm, phone: e.target.value })}
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                />
-              </div>
-
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  State &amp; Code
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={businessForm.state}
-                    onChange={(e) => setBusinessForm({ ...businessForm, state: e.target.value })}
-                    className="w-2/3 h-[40px] px-3 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none"
-                  />
-                  <input
-                    type="text"
-                    value={businessForm.state_code}
-                    onChange={(e) =>
-                      setBusinessForm({ ...businessForm, state_code: e.target.value })
-                    }
-                    className="w-1/3 h-[40px] px-2 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-center font-mono outline-none"
+                <div className="md:col-span-2">
+                  <label htmlFor={addressId} className="field-label">
+                    Address
+                  </label>
+                  <textarea
+                    id={addressId}
+                    rows={2}
+                    value={businessForm.address}
+                    onChange={(e) => setBiz('address')(e.target.value)}
+                    className="field-input h-auto py-2.5"
                   />
                 </div>
-              </div>
-            </div>
+              </fieldset>
 
-            <div>
-              <label className="text-[12px] font-semibold text-[#111827] block mb-1">Address</label>
-              <textarea
-                rows={2}
-                value={businessForm.address || ''}
-                onChange={(e) => setBusinessForm({ ...businessForm, address: e.target.value })}
-                className="w-full p-2.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-              />
-            </div>
+              <fieldset className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-[#EEF0F4]" disabled={bizDisabled}>
+                <legend className="text-[14px] font-bold text-[#111827] mb-3 md:col-span-3 pt-4">Bank details (printed on invoices)</legend>
+                <TextField label="Bank name" value={businessForm.bank_name} onChange={setBiz('bank_name')} />
+                <TextField label="Account number" value={businessForm.account_number} onChange={setBiz('account_number')} inputClassName="font-mono" />
+                <TextField label="IFSC code" value={businessForm.ifsc_code} onChange={setBiz('ifsc_code')} inputClassName="uppercase font-mono" maxLength={11} />
+              </fieldset>
 
-            {/* Bank details */}
-            <div className="grid grid-cols-3 gap-4 pt-2 border-t border-[#EEF0F4]">
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Bank Name
+              <div className="pt-4 border-t border-[#EEF0F4]">
+                <label htmlFor={termsId} className="field-label">
+                  Terms &amp; conditions
                 </label>
-                <input
-                  type="text"
-                  value={businessForm.bank_name || ''}
-                  onChange={(e) => setBusinessForm({ ...businessForm, bank_name: e.target.value })}
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none"
+                <textarea
+                  id={termsId}
+                  rows={3}
+                  value={businessForm.terms_and_conditions}
+                  disabled={bizDisabled}
+                  onChange={(e) => setBiz('terms_and_conditions')(e.target.value)}
+                  className="field-input h-auto py-2.5"
                 />
               </div>
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Account Number
+
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button type="submit" disabled={!businessDirty || updateSettingsMutation.isPending} aria-busy={updateSettingsMutation.isPending} className="btn-primary">
+                    {updateSettingsMutation.isPending ? (
+                      <Spinner className="w-4 h-4 border-white border-t-transparent" label="Saving" />
+                    ) : (
+                      <Save className="w-4 h-4" aria-hidden="true" />
+                    )}
+                    {updateSettingsMutation.isPending ? 'Saving…' : 'Save changes'}
+                  </button>
+                  {businessDirty && (
+                    <button
+                      type="button"
+                      onClick={() => savedBusiness && setBusinessForm(JSON.parse(savedBusiness))}
+                      disabled={updateSettingsMutation.isPending}
+                      className="btn-secondary"
+                    >
+                      Undo changes
+                    </button>
+                  )}
+                  <span className="text-[12px] text-[#6B7280]" aria-live="polite">
+                    {businessDirty ? 'You have unsaved changes.' : 'All changes saved.'}
+                  </span>
+                </div>
+              )}
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* Users (admins only) */}
+      {activeTab === 'users' && isAdmin && (
+        <section id="settings-panel-users" role="tabpanel" aria-labelledby="settings-tab-users" className="card p-6 flex flex-col gap-6">
+          <form onSubmit={submitInvite} noValidate className="bg-[#F9FAFB] border border-[#EEF0F4] rounded-[14px] p-5">
+            <h2 className="text-[14px] font-bold text-[#111827] mb-1">Invite a team member</h2>
+            <p className="text-[12.5px] text-[#4B5563] mb-4">
+              They can sign in with Google using this email. Invitations last 7 days; inviting again renews it.
+            </p>
+            <div className="flex flex-col sm:flex-row sm:items-start gap-3 max-w-2xl">
+              <div className="flex-1">
+                <label htmlFor={inviteEmailId} className="sr-only">
+                  Email address
                 </label>
                 <input
-                  type="text"
-                  value={businessForm.account_number || ''}
-                  onChange={(e) =>
-                    setBusinessForm({ ...businessForm, account_number: e.target.value })
-                  }
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none"
+                  id={inviteEmailId}
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => {
+                    setInviteEmail(e.target.value)
+                    setInviteError('')
+                  }}
+                  placeholder="colleague@example.com"
+                  aria-invalid={inviteError ? true : undefined}
+                  aria-describedby={inviteError ? `${inviteEmailId}-err` : undefined}
+                  className="field-input bg-white"
                 />
+                {inviteError && (
+                  <p id={`${inviteEmailId}-err`} role="alert" className="field-error">
+                    {inviteError}
+                  </p>
+                )}
               </div>
               <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  IFSC Code
+                <label htmlFor={inviteRoleId} className="sr-only">
+                  Role
                 </label>
-                <input
-                  type="text"
-                  value={businessForm.ifsc_code || ''}
-                  onChange={(e) =>
-                    setBusinessForm({ ...businessForm, ifsc_code: e.target.value.toUpperCase() })
-                  }
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none"
-                />
+                <select id={inviteRoleId} value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className="field-input bg-white">
+                  <option value="STAFF">Staff (create &amp; edit)</option>
+                  <option value="VIEWER">Viewer (read only)</option>
+                  <option value="ADMIN">Administrator</option>
+                </select>
               </div>
-            </div>
-
-            <div>
-              <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                Standard Terms &amp; Conditions
-              </label>
-              <textarea
-                rows={2}
-                value={businessForm.terms_and_conditions || ''}
-                onChange={(e) =>
-                  setBusinessForm({ ...businessForm, terms_and_conditions: e.target.value })
-                }
-                className="w-full p-2.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none"
-              />
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={updateSettingsMutation.isPending}
-                className="px-6 py-2.5 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4] flex items-center gap-2 shadow-sm"
-              >
-                <Save className="w-4 h-4" />
-                {updateSettingsMutation.isPending ? 'Saving…' : 'Save Settings'}
+              <button type="submit" disabled={inviteMutation.isPending} aria-busy={inviteMutation.isPending} className="btn-primary flex-shrink-0">
+                <UserPlus className="w-4 h-4" aria-hidden="true" />
+                {inviteMutation.isPending ? 'Inviting…' : 'Invite'}
               </button>
             </div>
           </form>
-        </div>
-      )}
 
-      {/* Tab 2: User Management & Invitations */}
-      {activeTab === 'users' && (
-        <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm flex flex-col gap-6">
-          {/* Invite Form */}
-          <div className="bg-[#F9FAFB] border border-[#EEF0F4] rounded-[14px] p-5">
-            <h3 className="text-[14px] font-bold text-[#111827] mb-2">Invite Staff / Viewer</h3>
-            <p className="text-[12px] text-[#6B7280] mb-4">
-              Authorize a Google account or business email to access BB_EXL ERP.
-            </p>
-
-            <div className="flex items-center gap-3 max-w-lg">
-              <input
-                type="email"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="colleague@domain.com"
-                className="flex-1 h-[40px] px-3.5 bg-white border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-              />
-              <select
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value)}
-                className="h-[40px] px-3.5 bg-white border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none"
-              >
-                <option value="STAFF">Staff (Create &amp; Manage)</option>
-                <option value="VIEWER">Viewer (Read Only)</option>
-                <option value="ADMIN">Admin</option>
-              </select>
-              <button
-                onClick={() => {
-                  if (!inviteEmail) {
-                    toast.error('Please enter an email address.')
-                    return
-                  }
-                  inviteMutation.mutate({ email: inviteEmail, role: inviteRole })
-                }}
-                disabled={inviteMutation.isPending}
-                className="h-[40px] px-5 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4] flex items-center gap-1.5 flex-shrink-0"
-              >
-                <UserPlus className="w-4 h-4" />
-                Invite
-              </button>
-            </div>
-          </div>
-
-          {/* Users Table */}
           <div>
-            <h3 className="text-[14px] font-bold text-[#111827] mb-3">Authorized ERP Users</h3>
-            <div className="border border-[#EEF0F4] rounded-[14px] overflow-hidden">
-              <table className="w-full text-left text-[13px]">
-                <thead className="bg-[#F7F8FA] border-b border-[#EEF0F4] text-[10px] font-bold text-[#9CA3AF] uppercase">
-                  <tr>
-                    <th className="py-2.5 px-4">User</th>
-                    <th className="py-2.5 px-4">Email</th>
-                    <th className="py-2.5 px-3">Role</th>
-                    <th className="py-2.5 px-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EEF0F4]">
-                  {usersList.map((u) => (
-                    <tr key={u.id} className="hover:bg-[#F9FAFB]/50">
-                      <td className="py-3 px-4 font-semibold text-[#111827]">{u.name}</td>
-                      <td className="py-3 px-4 text-[#6B7280]">{u.email}</td>
-                      <td className="py-3 px-3">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#EAF1FF] text-[#2F66F6]">
-                          {u.role}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#E6F6EC] text-[#16A34A]">
-                          {u.status}
-                        </span>
-                      </td>
+            <h2 className="text-[14px] font-bold text-[#111827] mb-3">People with access</h2>
+            <div className="border border-[#EEF0F4] rounded-[14px] overflow-x-auto">
+              {isUsersLoading ? (
+                <LoadingState label="Loading users…" className="py-8" />
+              ) : isUsersError ? (
+                <ErrorState title="Couldn't load users" error={usersError} onRetry={() => refetchUsers()} className="py-8" />
+              ) : usersList.length === 0 ? (
+                <EmptyState title="No users yet" className="py-8" />
+              ) : (
+                <table className="w-full text-left text-[13px] min-w-[560px]">
+                  <caption className="sr-only">Users with access</caption>
+                  <thead className="table-head">
+                    <tr>
+                      <th scope="col" className="py-2.5 px-4">Name</th>
+                      <th scope="col" className="py-2.5 px-4">Email</th>
+                      <th scope="col" className="py-2.5 px-3">Role</th>
+                      <th scope="col" className="py-2.5 px-3">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEF0F4]">
+                    {usersList.map((u) => (
+                      <tr key={u.id} className="hover:bg-[#FAFBFC]">
+                        <td className="py-3 px-4 font-semibold text-[#111827]">
+                          {u.name}
+                          {u.id === user?.id && <span className="ml-1.5 text-[11px] font-normal text-[#6B7280]">(you)</span>}
+                        </td>
+                        <td className="py-3 px-4 text-[#4B5563] break-all">{u.email}</td>
+                        <td className="py-3 px-3">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EAF1FF] text-[#1E4DD8]">
+                            {u.role.charAt(0) + u.role.slice(1).toLowerCase()}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={cn(
+                              'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
+                              u.status === 'ACTIVE' ? 'bg-[#ECFDF3] text-[#15803D]' : 'bg-[#F3F4F6] text-[#374151]'
+                            )}
+                          >
+                            {u.status.charAt(0) + u.status.slice(1).toLowerCase()}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Tab 3: Excel Import / Export */}
+      {/* Excel */}
       {activeTab === 'excel' && (
-        <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm flex flex-col gap-6">
-          {/* Quick Exports */}
+        <section id="settings-panel-excel" role="tabpanel" aria-labelledby="settings-tab-excel" className="card p-6 flex flex-col gap-6">
           <div>
-            <h3 className="text-[15px] font-bold text-[#111827] mb-3">Download Excel Reports</h3>
+            <h2 className="text-[15px] font-bold text-[#111827] mb-3">Download Excel files</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <a
-                href={reportsApi.exportCustomersUrl}
-                download
-                className="p-4 border border-[#EEF0F4] rounded-[14px] hover:border-[#2F66F6] hover:bg-[#F9FAFB] transition-all flex items-center justify-between"
-              >
-                <div>
-                  <span className="font-bold text-[13px] text-[#111827] block">
-                    Export Customers
+              {[
+                { href: reportsApi.exportCustomersUrl, title: 'Customers', desc: 'All customer records' },
+                { href: reportsApi.exportProductsUrl, title: 'Products', desc: 'Catalog and prices' },
+                { href: reportsApi.exportInvoicesUrl, title: 'Invoices', desc: 'Full sales history' },
+              ].map((x) => (
+                <a
+                  key={x.title}
+                  href={x.href}
+                  download
+                  className="p-4 border border-[#E2E5EB] rounded-[14px] hover:border-[#2F66F6] hover:bg-[#F9FAFB] transition-colors flex items-center justify-between gap-3"
+                >
+                  <span>
+                    <span className="font-bold text-[13px] text-[#111827] block">Export {x.title.toLowerCase()}</span>
+                    <span className="text-[11.5px] text-[#4B5563]">{x.desc}</span>
                   </span>
-                  <span className="text-[11px] text-[#6B7280]">Full customer master records</span>
-                </div>
-                <Download className="w-4 h-4 text-[#2F66F6]" />
-              </a>
-
-              <a
-                href={reportsApi.exportProductsUrl}
-                download
-                className="p-4 border border-[#EEF0F4] rounded-[14px] hover:border-[#2F66F6] hover:bg-[#F9FAFB] transition-all flex items-center justify-between"
-              >
-                <div>
-                  <span className="font-bold text-[13px] text-[#111827] block">
-                    Export Products
-                  </span>
-                  <span className="text-[11px] text-[#6B7280]">Full product catalog &amp; pricing</span>
-                </div>
-                <Download className="w-4 h-4 text-[#2F66F6]" />
-              </a>
-
-              <a
-                href={reportsApi.exportInvoicesUrl}
-                download
-                className="p-4 border border-[#EEF0F4] rounded-[14px] hover:border-[#2F66F6] hover:bg-[#F9FAFB] transition-all flex items-center justify-between"
-              >
-                <div>
-                  <span className="font-bold text-[13px] text-[#111827] block">
-                    Export Invoices
-                  </span>
-                  <span className="text-[11px] text-[#6B7280]">Complete sales ledger history</span>
-                </div>
-                <Download className="w-4 h-4 text-[#2F66F6]" />
-              </a>
+                  <Download className="w-4 h-4 text-[#2F66F6] flex-shrink-0" aria-hidden="true" />
+                </a>
+              ))}
             </div>
           </div>
 
-          {/* Import Customers */}
-          <div className="pt-4 border-t border-[#EEF0F4]">
-            <h3 className="text-[15px] font-bold text-[#111827] mb-2">
-              Import Customers from Excel
-            </h3>
-            <p className="text-[12px] text-[#6B7280] mb-4">
-              Upload an Excel (.xlsx) file with columns: <strong>Customer Name</strong>,{' '}
-              <strong>Area</strong>, <strong>Business Name</strong>, <strong>Phone</strong>.
+          <div className="pt-5 border-t border-[#EEF0F4]">
+            <h2 className="text-[15px] font-bold text-[#111827] mb-1">Import customers from Excel</h2>
+            <p className="text-[12.5px] text-[#4B5563] mb-4">
+              Use an .xlsx file with the columns <strong>Customer Name</strong>, <strong>Area</strong>, <strong>Business Name</strong> and{' '}
+              <strong>Phone</strong>. You'll see a preview before anything is saved.
             </p>
 
-            <div className="flex items-center gap-4">
-              <label className="px-5 py-2.5 rounded-full bg-[#EAF1FF] text-[#2F66F6] font-semibold text-[13px] hover:bg-blue-100 cursor-pointer flex items-center gap-2">
-                <Upload className="w-4 h-4" />
-                Choose .xlsx file
-                <input
-                  type="file"
-                  accept=".xlsx, .xls"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="relative">
+                <input id={fileInputId} type="file" accept=".xlsx,.xls" onChange={handleFileChange} disabled={isUploading} className="peer sr-only" />
+                <label
+                  htmlFor={fileInputId}
+                  className={cn(
+                    'btn bg-[#EAF1FF] text-[#1E4DD8] hover:bg-[#DCE7FF] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-[#2F66F6] peer-focus-visible:outline-offset-2',
+                    isUploading && 'opacity-60 cursor-not-allowed'
+                  )}
+                >
+                  {isUploading ? <Spinner className="w-4 h-4" label="Reading file" /> : <Upload className="w-4 h-4" aria-hidden="true" />}
+                  {isUploading ? 'Reading…' : 'Choose .xlsx file'}
+                </label>
+              </div>
               {importFile && (
                 <span className="text-[13px] font-medium text-[#111827]">
                   {importFile.name} ({(importFile.size / 1024).toFixed(1)} KB)
@@ -512,51 +560,56 @@ export const SettingsPage: React.FC = () => {
               )}
             </div>
 
-            {/* Import Preview Table */}
             {importPreview && (
               <div className="mt-4 border border-[#EEF0F4] rounded-[14px] p-4 bg-[#F9FAFB]">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
-                    <span className="text-[13px] font-bold text-[#111827]">
-                      Import Preview: {importPreview.valid_rows} valid rows,{' '}
-                      {importPreview.invalid_rows} invalid rows
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                  <p className="flex items-center gap-2 text-[13px] font-bold text-[#111827]" role="status">
+                    <CheckCircle2 className="w-4 h-4 text-[#16A34A]" aria-hidden="true" />
+                    {importPreview.valid_rows} ready to import
+                    {importPreview.invalid_rows > 0 && <span className="text-[#BE123C]">· {importPreview.invalid_rows} with problems (skipped)</span>}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportPreview(null)
+                        setImportFile(null)
+                      }}
+                      disabled={isUploading}
+                      className="btn-secondary btn-sm"
+                    >
+                      Discard
+                    </button>
+                    <button type="button" onClick={handleConfirmImport} disabled={isUploading || importPreview.valid_rows === 0} className="btn-primary btn-sm">
+                      Import {importPreview.valid_rows} customers
+                    </button>
                   </div>
-                  <button
-                    onClick={handleConfirmImport}
-                    disabled={isUploading || importPreview.valid_rows === 0}
-                    className="px-5 py-2 rounded-full bg-[#2F66F6] text-white font-semibold text-[13px] hover:bg-[#2554D4]"
-                  >
-                    Confirm &amp; Import {importPreview.valid_rows} Records
-                  </button>
                 </div>
 
-                <div className="max-h-60 overflow-y-auto border border-[#EEF0F4] rounded-[10px] bg-white">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="bg-[#F7F8FA] text-[10px] uppercase font-bold text-[#9CA3AF]">
+                <div className="max-h-64 overflow-auto border border-[#EEF0F4] rounded-[10px] bg-white">
+                  <table className="w-full text-left text-[12.5px] min-w-[520px]">
+                    <caption className="sr-only">Import preview</caption>
+                    <thead className="table-head sticky top-0">
                       <tr>
-                        <th className="p-2">Row</th>
-                        <th className="p-2">Customer Name</th>
-                        <th className="p-2">Area</th>
-                        <th className="p-2">Phone</th>
-                        <th className="p-2">Status</th>
+                        <th scope="col" className="p-2">Row</th>
+                        <th scope="col" className="p-2">Customer</th>
+                        <th scope="col" className="p-2">Area</th>
+                        <th scope="col" className="p-2">Phone</th>
+                        <th scope="col" className="p-2">Check</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EEF0F4]">
                       {importPreview.rows?.map((r: any, idx: number) => (
                         <tr key={idx}>
-                          <td className="p-2 text-[#6B7280]">#{r.row_index}</td>
+                          <td className="p-2 text-[#4B5563]">{r.row_index}</td>
                           <td className="p-2 font-semibold text-[#111827]">{r.name}</td>
-                          <td className="p-2 text-[#6B7280]">{r.area}</td>
-                          <td className="p-2 text-[#6B7280]">{r.phone || '—'}</td>
+                          <td className="p-2 text-[#4B5563]">{r.area}</td>
+                          <td className="p-2 text-[#4B5563]">{r.phone || '—'}</td>
                           <td className="p-2">
                             {r.is_valid ? (
-                              <span className="text-[#16A34A] font-semibold">Valid</span>
+                              <span className="text-[#15803D] font-semibold">OK</span>
                             ) : (
-                              <span className="text-[#E11D48] font-semibold">
-                                {r.errors?.join(', ')}
-                              </span>
+                              <span className="text-[#BE123C] font-semibold">{r.errors?.join(', ')}</span>
                             )}
                           </td>
                         </tr>
@@ -567,62 +620,65 @@ export const SettingsPage: React.FC = () => {
               </div>
             )}
           </div>
-        </div>
+        </section>
       )}
 
       {/* Tab 4: Database & Diagnostics */}
       {activeTab === 'db' && (
-        <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm flex flex-col gap-6 max-w-xl">
+        <section
+          id="settings-panel-db"
+          role="tabpanel"
+          aria-labelledby="settings-tab-db"
+          className="card p-6 flex flex-col gap-6 max-w-2xl"
+        >
           <div>
-            <h3 className="text-[15px] font-bold text-[#111827] mb-1">
-              PostgreSQL Relational Engine
-            </h3>
+            <h2 className="text-[15px] font-bold text-[#111827] mb-1">Database</h2>
+            <p className="text-[12px] text-[#6B7280]">Where BB_EXL stores your business records.</p>
+          </div>
+
+          {isDbLoading ? (
+            <LoadingState label="Checking the database…" className="py-8" />
+          ) : isDbError ? (
+            <ErrorState title="Couldn't read the database status" error={dbError} onRetry={() => refetchDb()} className="py-8" />
+          ) : (
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 border border-[#EEF0F4] rounded-[14px] p-4 bg-[#F9FAFB] text-[13px]">
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Connection</dt>
+                <dd className="font-bold text-[#15803D] flex items-center gap-1.5 mt-0.5">
+                  <span className="w-2 h-2 rounded-full bg-[#16A34A]" aria-hidden="true"></span>
+                  Connected
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Engine</dt>
+                <dd className="font-bold text-[#111827] mt-0.5">{dbStatus?.engine || 'Unknown'}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Location</dt>
+                <dd className="font-semibold text-[#111827] mt-0.5 break-all">
+                  {dbStatus?.database_name}
+                  {dbStatus?.host ? <span className="block text-[11px] font-normal text-[#6B7280]">{dbStatus.host}</span> : null}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Records</dt>
+                <dd className="font-bold text-[#111827] mt-0.5">
+                  {(dbStatus?.total_records ?? 0).toLocaleString('en-IN')} across {dbStatus?.public_tables ?? 0} tables
+                </dd>
+              </div>
+            </dl>
+          )}
+
+          <div className="flex flex-col gap-2">
+            <a href={reportsApi.exportInvoicesUrl} className="btn-primary w-fit" download>
+              <Download className="w-4 h-4" aria-hidden="true" />
+              Export invoices (.xlsx)
+            </a>
             <p className="text-[12px] text-[#6B7280]">
-              Active enterprise relational database storage details.
+              Keep a copy somewhere safe. Customers and products can be exported from the Excel tab.
             </p>
           </div>
-
-          <div className="grid grid-cols-2 gap-4 border border-[#EEF0F4] rounded-[14px] p-4 bg-[#F9FAFB] text-[13px]">
-            <div>
-              <span className="text-[11px] text-[#9CA3AF] block">Connection State</span>
-              <span className="font-bold text-[#16A34A] flex items-center gap-1.5 mt-0.5">
-                <span className="w-2 h-2 rounded-full bg-[#16A34A]"></span>
-                Online &amp; Connected
-              </span>
-            </div>
-
-            <div>
-              <span className="text-[11px] text-[#9CA3AF] block">Database Engine</span>
-              <span className="font-bold text-[#111827] mt-0.5 block">
-                {dbStatus?.engine || 'PostgreSQL 18'}
-              </span>
-            </div>
-
-            <div>
-              <span className="text-[11px] text-[#9CA3AF] block">Relational Tables</span>
-              <span className="font-bold text-[#111827] mt-0.5 block">
-                {dbStatus?.public_tables || 8} tables
-              </span>
-            </div>
-
-            <div>
-              <span className="text-[11px] text-[#9CA3AF] block">Last Backup</span>
-              <span className="font-semibold text-[#111827] mt-0.5 block">
-                {dbStatus?.last_backup || 'Today, 09:40 AM'}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex gap-3">
-            <button
-              onClick={() => window.open(reportsApi.exportInvoicesUrl, '_blank')}
-              className="px-5 py-2.5 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4] flex items-center gap-2 shadow-sm"
-            >
-              <Download className="w-4 h-4" />
-              Download Database Backup (.xlsx)
-            </button>
-          </div>
-        </div>
+        </section>
       )}
     </div>
   )

@@ -148,7 +148,7 @@ def resolve_frontend_dist() -> Path:
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "BB_EXL — Sri Laxmi Gayatri Traders"
-    VERSION: str = "1.0.0"
+    VERSION: str = "1.1.0"
     API_V1_STR: str = "/api"
 
     HOST: str = os.getenv("HOST", "127.0.0.1")

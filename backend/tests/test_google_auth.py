@@ -33,10 +33,11 @@ def test_google_login_unconfigured_error():
 
 def test_google_login_invalid_token():
     """Invalid Google tokens must return 401 Unauthorized."""
-    with patch.object(settings, "GOOGLE_CLIENT_ID", "123456789-test.apps.googleusercontent.com"):
+    with patch.object(settings, "GOOGLE_CLIENT_ID", "123456789-test.apps.googleusercontent.com"), \
+         patch("app.core.security.id_token.verify_oauth2_token", side_effect=ValueError("Wrong number of segments in token")):
         res = client.post("/api/auth/google", json={"id_token": "invalid.bogus.jwt"})
         assert res.status_code == 401
-        assert "invalid" in res.json()["detail"].lower()
+        assert "could not be verified" in res.json()["detail"].lower()
 
 def test_google_login_unverified_email_rejected():
     """Google accounts with unverified emails must be rejected with 400 Bad Request."""
@@ -186,3 +187,146 @@ def test_local_login_and_logout_preserved():
     # 4. /me after logout must be 401
     me_after = client.get("/api/auth/me", cookies={settings.SESSION_COOKIE_NAME: cookie})
     assert me_after.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Google sign-in robustness
+# ---------------------------------------------------------------------------
+import uuid as _uuid
+from google.auth import exceptions as google_exceptions
+
+TEST_CLIENT_ID = "123456789-test.apps.googleusercontent.com"
+
+
+def _google_payload(email, sub, verified=True):
+    return {"sub": sub, "email": email, "name": "Test", "picture": None, "email_verified": verified}
+
+
+def test_auth_config_hides_malformed_client_id():
+    with patch.object(settings, "GOOGLE_CLIENT_ID", "not-a-client-id"):
+        data = client.get("/api/auth/config").json()
+        assert data["google_client_id"] == ""
+        assert data["google_enabled"] is False
+        assert data["google_config_problem"] == "invalid_client_id"
+        res = client.post("/api/auth/google", json={"id_token": "x"})
+        assert res.status_code == 503
+
+
+def test_auth_config_reports_valid_client_id():
+    with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID):
+        data = client.get("/api/auth/config").json()
+        assert data == {"google_client_id": TEST_CLIENT_ID, "google_enabled": True, "google_config_problem": None}
+
+
+def test_google_login_expired_token():
+    with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID), \
+         patch("app.core.security.id_token.verify_oauth2_token", side_effect=ValueError("Token expired, 1700000000 < 1700000500")):
+        res = client.post("/api/auth/google", json={"id_token": "a.b.c"})
+        assert res.status_code == 401
+        assert "expired" in res.json()["detail"].lower()
+
+
+def test_google_login_google_unreachable():
+    with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID), \
+         patch("app.core.security.id_token.verify_oauth2_token", side_effect=google_exceptions.TransportError("offline")):
+        res = client.post("/api/auth/google", json={"id_token": "a.b.c"})
+        assert res.status_code == 503
+        assert "reach google" in res.json()["detail"].lower()
+
+
+def test_google_login_rejects_wrong_audience():
+    with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID), \
+         patch("app.core.security.id_token.verify_oauth2_token", side_effect=ValueError("Token has wrong audience other-client")):
+        res = client.post("/api/auth/google", json={"id_token": "a.b.c"})
+        assert res.status_code == 401
+
+
+def test_google_login_rejects_account_linked_to_other_google_identity():
+    db = SessionLocal()
+    email = f"linked-{_uuid.uuid4().hex[:8]}@example.com"
+    try:
+        db.add(User(email=email, name="Linked", role=UserRole.STAFF, status=UserStatus.ACTIVE, google_sub="original-sub"))
+        db.commit()
+        with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID), \
+             patch("app.api.auth.verify_google_id_token", return_value=_google_payload(email, "different-sub")):
+            res = client.post("/api/auth/google", json={"id_token": "t"})
+        assert res.status_code == 409
+        db.expire_all()
+        assert db.query(User).filter(User.email == email).first().google_sub == "original-sub"
+    finally:
+        db.query(User).filter(User.email == email).delete()
+        db.commit()
+        db.close()
+
+
+def test_google_login_links_existing_account_by_verified_email():
+    db = SessionLocal()
+    email = f"link-{_uuid.uuid4().hex[:8]}@example.com"
+    try:
+        db.add(User(email=email, name="Linkable", role=UserRole.STAFF, status=UserStatus.ACTIVE))
+        db.commit()
+        with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID), \
+             patch("app.api.auth.verify_google_id_token", return_value=_google_payload(email, "new-sub-123")):
+            res = client.post("/api/auth/google", json={"id_token": "t"})
+        assert res.status_code == 200
+        assert res.json()["role"] == "STAFF"
+        db.expire_all()
+        assert db.query(User).filter(User.email == email).first().google_sub == "new-sub-123"
+    finally:
+        db.query(User).filter(User.email == email).delete()
+        db.commit()
+        db.close()
+
+
+def test_google_login_returning_user_with_unverified_email_rejected():
+    db = SessionLocal()
+    email = f"unverified-{_uuid.uuid4().hex[:8]}@example.com"
+    try:
+        db.add(User(email=email, name="Returning", role=UserRole.STAFF, status=UserStatus.ACTIVE, google_sub="sub-unverified"))
+        db.commit()
+        with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID), \
+             patch("app.api.auth.verify_google_id_token", return_value=_google_payload(email, "sub-unverified", verified=False)):
+            res = client.post("/api/auth/google", json={"id_token": "t"})
+        assert res.status_code == 400
+    finally:
+        db.query(User).filter(User.email == email).delete()
+        db.commit()
+        db.close()
+
+
+def test_google_login_expired_invitation_rejected():
+    db = SessionLocal()
+    email = f"expired-invite-{_uuid.uuid4().hex[:8]}@example.com"
+    try:
+        db.add(Invitation(email=email, role=UserRole.STAFF, token=f"tok-{_uuid.uuid4().hex}", status="PENDING",
+                          expires_at=datetime.now(timezone.utc) - timedelta(days=1)))
+        db.commit()
+        with patch.object(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID), \
+             patch("app.api.auth.verify_google_id_token", return_value=_google_payload(email, f"sub-{_uuid.uuid4().hex}")):
+            res = client.post("/api/auth/google", json={"id_token": "t"})
+        assert res.status_code == 403
+        assert "expired" in res.json()["detail"].lower()
+        assert db.query(User).filter(User.email == email).first() is None
+    finally:
+        db.query(User).filter(User.email == email).delete()
+        db.query(Invitation).filter(Invitation.email == email).delete()
+        db.commit()
+        db.close()
+
+
+def test_reinvite_refreshes_existing_invitation():
+    login = client.post("/api/auth/login", json={"username": settings.INITIAL_ADMIN_EMAIL, "password": settings.INITIAL_ADMIN_PASSWORD})
+    cookie = {settings.SESSION_COOKIE_NAME: login.cookies[settings.SESSION_COOKIE_NAME]}
+    email = f"reinvite-{_uuid.uuid4().hex[:8]}@example.com"
+    db = SessionLocal()
+    try:
+        first = client.post("/api/auth/invite", json={"email": email, "role": "STAFF"}, cookies=cookie)
+        second = client.post("/api/auth/invite", json={"email": email, "role": "VIEWER"}, cookies=cookie)
+        assert first.status_code == 200 and second.status_code == 200
+        assert "renewed" in second.json()["message"].lower()
+        invites = db.query(Invitation).filter(Invitation.email == email).all()
+        assert len(invites) == 1 and invites[0].role == UserRole.VIEWER
+    finally:
+        db.query(Invitation).filter(Invitation.email == email).delete()
+        db.commit()
+        db.close()

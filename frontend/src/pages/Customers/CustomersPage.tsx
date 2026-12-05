@@ -1,503 +1,528 @@
-import React, { useState } from 'react'
+import React, { useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Search,
-  Plus,
-  MapPin,
-  Trash2,
-  ChevronDown,
-  X,
-  Download,
-  ExternalLink
-} from 'lucide-react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Search, Plus, MapPin, Trash2, ChevronDown, ExternalLink, Users } from 'lucide-react'
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { customersApi, invoicesApi } from '@/services/api'
 import type { Customer, Invoice } from '@/types'
-import { formatCurrency, formatDate } from '@/lib/utils'
+import { cn, formatCurrency, formatDate } from '@/lib/utils'
+import { getApiErrorMessage } from '@/lib/errors'
+import { Modal } from '@/components/ui/Modal'
+import { EmptyState, ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/States'
+import { useDebouncedValue } from '@/hooks/useUiHelpers'
+import { StatusBadge } from '@/pages/Invoices/InvoicesPage'
 import { toast } from 'sonner'
+
+const EMPTY_CUSTOMER = {
+  name: '',
+  business_name: '',
+  phone: '',
+  email: '',
+  gstin: '',
+  area: 'Wholesale',
+  billing_address: '',
+}
+
+const AVATAR_COLORS = ['#E0E7FF', '#DCFCE7', '#FDE7D7', '#FEF3C7', '#F3E8FF', '#FCE7F3']
 
 export const CustomersPage: React.FC = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const searchId = useId()
+  const sortId = useId()
+  const f = {
+    name: useId(),
+    area: useId(),
+    phone: useId(),
+    email: useId(),
+    gstin: useId(),
+    address: useId(),
+  }
 
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState('spend')
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
+  const [newCustomer, setNewCustomer] = useState(EMPTY_CUSTOMER)
+  const [formErrors, setFormErrors] = useState<{ name?: string; area?: string }>({})
 
-  // New Customer Form state
-  const [newCustomer, setNewCustomer] = useState({
-    name: '',
-    business_name: '',
-    phone: '',
-    email: '',
-    gstin: '',
-    area: 'Wholesale',
-    billing_address: '',
+  const debouncedSearch = useDebouncedValue(search.trim(), 300)
+
+  const {
+    data: customers = [],
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['customers', debouncedSearch, sortBy],
+    queryFn: () => customersApi.list({ search: debouncedSearch || undefined, sort_by: sortBy }),
+    placeholderData: keepPreviousData,
   })
 
-  // Fetch customers
-  const { data: customers = [], isLoading } = useQuery({
-    queryKey: ['customers', search, sortBy],
-    queryFn: () => customersApi.list({ search, sort_by: sortBy }),
-  })
-
-  // Fetch invoices for selected customer in modal
-  const { data: customerInvoices } = useQuery({
+  const { data: customerInvoices, isLoading: isHistoryLoading } = useQuery({
     queryKey: ['customerInvoices', selectedCustomer?.id],
     queryFn: () => invoicesApi.list({ customer_id: selectedCustomer?.id }),
     enabled: !!selectedCustomer?.id,
   })
 
-  // Create customer mutation
+  const closeAdd = () => {
+    setIsAddModalOpen(false)
+    setNewCustomer(EMPTY_CUSTOMER)
+    setFormErrors({})
+  }
+
   const createMutation = useMutation({
     mutationFn: customersApi.create,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customers'] })
+      queryClient.invalidateQueries({ queryKey: ['customersAutocomplete'] })
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success('Customer added successfully!')
-      setIsAddModalOpen(false)
-      setNewCustomer({
-        name: '',
-        business_name: '',
-        phone: '',
-        email: '',
-        gstin: '',
-        area: 'Wholesale',
-        billing_address: '',
-      })
+      toast.success(`Customer ${newCustomer.name.trim()} added.`)
+      closeAdd()
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to create customer.')
-    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not add the customer.')),
   })
 
-  // Delete/Archive mutation
   const deleteMutation = useMutation({
     mutationFn: customersApi.delete,
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['customers'] })
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success(data.message || 'Customer deleted or archived.')
+      toast.success(data?.message || 'Customer removed.')
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to delete customer.')
-    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not remove the customer.')),
   })
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newCustomer.name || !newCustomer.area) {
-      toast.error('Customer name and area are required.')
+    const errs: typeof formErrors = {}
+    if (!newCustomer.name.trim()) errs.name = 'Enter the customer or shop name.'
+    if (!newCustomer.area.trim()) errs.area = 'Enter an area or location.'
+    setFormErrors(errs)
+    if (errs.name || errs.area) {
+      document.getElementById(errs.name ? f.name : f.area)?.focus()
       return
     }
     createMutation.mutate({
       ...newCustomer,
-      business_name: newCustomer.business_name || newCustomer.name,
-    })
+      name: newCustomer.name.trim(),
+      area: newCustomer.area.trim(),
+      business_name: newCustomer.business_name.trim() || newCustomer.name.trim(),
+      gstin: newCustomer.gstin.trim().toUpperCase() || undefined,
+      email: newCustomer.email.trim() || undefined,
+    } as any)
   }
 
-  const avatarColors = ['#E0E7FF', '#DCFCE7', '#FDE7D7', '#FEF3C7', '#F3E8FF', '#FCE7F3']
+  const newInvoiceFor = (c: Customer) =>
+    navigate(`/create-invoice?customer_id=${c.id}&name=${encodeURIComponent(c.name)}&area=${encodeURIComponent(c.area)}`)
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[26px] font-bold text-[#111827] tracking-tight">Customers</h1>
-          <p className="text-[12px] text-[#6B7280] mt-0.5">
-            Customer directory, purchase frequency and total spend
-          </p>
-        </div>
+      <PageHeader
+        title="Customers"
+        description="Your customer directory with order history and total spend."
+        actions={
+          <>
+            <button type="button" onClick={() => setIsAddModalOpen(true)} className="btn-secondary">
+              <Plus className="w-4 h-4 text-[#2F66F6]" aria-hidden="true" />
+              Add customer
+            </button>
+            <button type="button" onClick={() => navigate('/create-invoice')} className="btn-primary">
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              New invoice
+            </button>
+          </>
+        }
+      />
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="h-[40px] px-5 bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] text-[#111827] rounded-full text-[12px] font-semibold flex items-center gap-1.5 shadow-sm transition-all"
-          >
-            <Plus className="w-4 h-4 text-[#2F66F6]" />
-            Add customer
-          </button>
-
-          <button
-            onClick={() => navigate('/create-invoice')}
-            className="h-[40px] px-5 bg-[#2F66F6] hover:bg-[#2554D4] active:bg-[#1B44B8] text-white rounded-full text-[12px] font-semibold flex items-center gap-2 shadow-sm transition-all"
-          >
-            <Plus className="w-4 h-4 text-white" />
-            New invoice
-          </button>
-        </div>
-      </div>
-
-      {/* Filter Row */}
+      {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
-          {/* Search Input */}
-          <div className="w-[320px] h-[39px] px-3.5 bg-white border border-[#EEF0F4] rounded-full flex items-center gap-2.5 focus-within:border-[#2F66F6] shadow-sm">
-            <Search className="w-4 h-4 text-[#6B7280]" />
+          <div className="w-full sm:w-[320px] h-10 px-3.5 bg-white border border-[#E2E5EB] rounded-full flex items-center gap-2.5 focus-within:border-[#2F66F6] focus-within:ring-4 focus-within:ring-[#2F66F6]/10 shadow-sm transition-all">
+            <Search className="w-4 h-4 text-[#6B7280]" aria-hidden="true" />
+            <label htmlFor={searchId} className="sr-only">
+              Search customers
+            </label>
             <input
-              type="text"
+              id={searchId}
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name or area"
-              className="w-full text-[12px] text-[#111827] placeholder-[#9CA3AF] bg-transparent outline-none"
+              className="focus-ring-none w-full text-[12.5px] text-[#111827] placeholder-[#8A919E] bg-transparent outline-none"
             />
+            {isFetching && !isLoading && <Spinner className="w-3.5 h-3.5" label="Updating results" />}
           </div>
-
-          {/* Total accounts badge */}
-          <div className="px-3.5 py-1.5 rounded-full bg-[#EAF1FF] text-[#2F66F6] text-[11px] font-semibold">
-            Total accounts: {customers.length}
-          </div>
+          {!isLoading && !isError && (
+            <span className="px-3.5 py-1.5 rounded-full bg-[#EAF1FF] text-[#1E4DD8] text-[11.5px] font-semibold" aria-live="polite">
+              {customers.length} {customers.length === 1 ? 'customer' : 'customers'}
+            </span>
+          )}
         </div>
 
-        {/* Sort Dropdown */}
         <div className="relative">
+          <label htmlFor={sortId} className="sr-only">
+            Sort customers
+          </label>
           <select
+            id={sortId}
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className="h-[39px] px-4 pr-9 bg-white border border-[#EEF0F4] rounded-full text-[12px] font-medium text-[#111827] outline-none shadow-sm cursor-pointer appearance-none"
+            className="h-10 px-4 pr-9 bg-white border border-[#E2E5EB] hover:border-[#C9CED8] rounded-full text-[12.5px] font-medium text-[#111827] outline-none shadow-sm cursor-pointer appearance-none"
           >
             <option value="spend">Sort: Total spend</option>
             <option value="name">Sort: Name</option>
             <option value="recent">Sort: Recent order</option>
           </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
         </div>
       </div>
 
-      {/* Customer Cards Grid matching light-customers.svg */}
       {isLoading ? (
-        <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-12 text-center text-[#6B7280]">
-          Loading customers…
+        <div className="card">
+          <LoadingState label="Loading customers…" />
+        </div>
+      ) : isError ? (
+        <div className="card">
+          <ErrorState title="Couldn't load customers" error={error} onRetry={() => refetch()} />
         </div>
       ) : customers.length === 0 ? (
-        <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-12 text-center text-[#6B7280]">
-          No customers found matching your search.
+        <div className="card">
+          {debouncedSearch ? (
+            <EmptyState
+              icon={Search}
+              title={`No customers match “${debouncedSearch}”`}
+              description="Check the spelling or search by area instead."
+              action={
+                <button type="button" onClick={() => setSearch('')} className="btn-secondary btn-sm">
+                  Clear search
+                </button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={Users}
+              title="No customers yet"
+              description="Add a customer, or create an invoice and the customer is added automatically."
+              action={
+                <button type="button" onClick={() => setIsAddModalOpen(true)} className="btn-primary btn-sm">
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  Add customer
+                </button>
+              }
+            />
+          )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {customers.map((c, idx) => {
-          const initial = c.name ? c.name[0].toUpperCase() : 'C'
-          const bgCol = avatarColors[idx % avatarColors.length]
-
-          return (
-            <div
-              key={c.id}
-              className="bg-white border border-[#EEF0F4] rounded-[16px] p-5 shadow-xs flex flex-col justify-between h-[210px] interactive-card group overflow-hidden"
-            >
+        <ul className={cn('grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 transition-opacity', isFetching && 'opacity-70')} aria-label="Customers">
+          {customers.map((c, idx) => (
+            <li key={c.id} className="card p-5 flex flex-col justify-between gap-3 min-h-[210px] interactive-card overflow-hidden">
               <div>
-                {/* Header with Avatar, Name, Area */}
                 <div className="flex items-center gap-3">
                   <div
+                    aria-hidden="true"
                     className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-[14px] text-[#111827] flex-shrink-0"
-                    style={{ backgroundColor: bgCol }}
+                    style={{ backgroundColor: AVATAR_COLORS[idx % AVATAR_COLORS.length] }}
                   >
-                    {initial}
+                    {c.name ? c.name[0].toUpperCase() : '?'}
                   </div>
                   <div className="min-w-0">
-                    <h3 className="font-bold text-[14px] text-[#111827] truncate">{c.name}</h3>
-                    <div className="flex items-center gap-1 text-[11px] text-[#6B7280] mt-0.5">
-                      <MapPin className="w-3 h-3 text-[#6B7280]" />
+                    <h2 className="font-bold text-[14px] text-[#111827] truncate">{c.name}</h2>
+                    <p className="flex items-center gap-1 text-[11.5px] text-[#4B5563] mt-0.5">
+                      <MapPin className="w-3 h-3 text-[#6B7280]" aria-hidden="true" />
                       <span className="truncate">{c.area}</span>
-                    </div>
+                    </p>
                   </div>
                 </div>
 
-                {/* Metrics */}
-                <div className="grid grid-cols-3 gap-2 mt-3 pt-1">
+                <dl className="grid grid-cols-3 gap-2 mt-3">
                   <div>
-                    <span className="text-[10px] text-[#9CA3AF] block">Total spend</span>
-                    <span className="text-[14px] font-bold text-[#111827] block truncate font-mono">
-                      {formatCurrency(c.total_spend)}
-                    </span>
+                    <dt className="text-[11px] text-[#6B7280]">Total spend</dt>
+                    <dd className="text-[14px] font-bold text-[#111827] truncate font-mono">{formatCurrency(c.total_spend)}</dd>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#9CA3AF] block">Invoices</span>
-                    <span className="text-[14px] font-bold text-[#111827] block font-mono">
-                      {c.invoices_count}
-                    </span>
+                    <dt className="text-[11px] text-[#6B7280]">Invoices</dt>
+                    <dd className="text-[14px] font-bold text-[#111827] font-mono">{c.invoices_count}</dd>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#9CA3AF] block">Last order</span>
-                    <span className="text-[12px] font-semibold text-[#111827] block truncate font-mono">
+                    <dt className="text-[11px] text-[#6B7280]">Last order</dt>
+                    <dd className="text-[12px] font-semibold text-[#111827] truncate">
                       {c.last_order_date ? formatDate(c.last_order_date) : '—'}
-                    </span>
+                    </dd>
                   </div>
-                </div>
+                </dl>
 
-                {/* Product Tags */}
-                <div className="flex items-center gap-1.5 mt-2.5 overflow-hidden">
-                  {c.recent_products?.slice(0, 2).map((tag, tagIdx) => (
-                    <span
-                      key={tagIdx}
-                      className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#EAF1FF] text-[#2F66F6] truncate max-w-[170px]"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
+                {c.recent_products && c.recent_products.length > 0 && (
+                  <div className="flex items-center gap-1.5 mt-2.5 overflow-hidden" aria-label="Recently bought">
+                    {c.recent_products.slice(0, 2).map((tag, tagIdx) => (
+                      <span key={tagIdx} className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#EAF1FF] text-[#1E4DD8] truncate max-w-[170px]">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {/* Bottom Card Actions */}
-              <div className="flex items-center justify-between pt-3 border-t border-[#EEF0F4] mt-2">
-                <button
-                  onClick={() => setSelectedCustomer(c)}
-                  className="px-3.5 py-1.5 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] hover:border-[#2F66F6]/40 text-[11px] font-semibold text-[#111827] btn-press transition-all cursor-pointer shadow-xs"
-                >
-                  History &amp; insights
+              <div className="flex items-center justify-between pt-3 border-t border-[#EEF0F4]">
+                <button type="button" onClick={() => setSelectedCustomer(c)} className="btn-secondary btn-sm">
+                  History
                 </button>
-
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => navigate(`/create-invoice?customer_id=${c.id}&name=${encodeURIComponent(c.name)}&area=${encodeURIComponent(c.area)}`)}
-                    className="px-3 py-1.5 rounded-full bg-[#EAF1FF] hover:bg-blue-100 text-[11px] font-semibold text-[#2F66F6] btn-press transition-all cursor-pointer"
+                    type="button"
+                    onClick={() => newInvoiceFor(c)}
+                    className="btn-sm btn bg-[#EAF1FF] text-[#1E4DD8] hover:bg-[#DCE7FF]"
                   >
                     New invoice
                   </button>
-
                   <button
+                    type="button"
                     onClick={() => {
-                      if (confirm(`Are you sure you want to delete or archive ${c.name}?`)) {
+                      if (window.confirm(`Remove ${c.name}? Customers with invoices are archived so their history is kept.`)) {
                         deleteMutation.mutate(c.id)
                       }
                     }}
-                    className="w-7 h-7 rounded-full bg-[#FDE7EA] hover:bg-rose-200 text-[#E11D48] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                    title="Archive / Delete customer"
+                    disabled={deleteMutation.isPending}
+                    className="icon-btn-danger rounded-full"
+                    aria-label={`Remove customer ${c.name}`}
+                    title="Remove or archive"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
-            </div>
-          )
-        })}
-      </div>
+            </li>
+          ))}
+        </ul>
       )}
 
-      {/* Customer Details Modal (History & Insights) */}
-      {selectedCustomer && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
-          onClick={() => setSelectedCustomer(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-[24px] max-w-2xl w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto max-h-[90vh] overflow-y-auto modal-animate-enter"
-          >
-            <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#EAF1FF] text-[#2F66F6] flex items-center justify-center font-bold text-[16px]">
-                  {selectedCustomer.name[0].toUpperCase()}
-                </div>
-                <div>
-                  <h2 className="text-[18px] font-bold text-[#111827]">{selectedCustomer.name}</h2>
-                  <p className="text-[12px] text-[#6B7280]">
-                    {selectedCustomer.customer_code} • {selectedCustomer.area}
-                  </p>
-                </div>
+      {/* Customer history */}
+      <Modal
+        open={!!selectedCustomer}
+        onClose={() => setSelectedCustomer(null)}
+        size="lg"
+        title={selectedCustomer?.name}
+        description={selectedCustomer ? `${selectedCustomer.customer_code} · ${selectedCustomer.area}` : undefined}
+        footer={
+          selectedCustomer && (
+            <button
+              type="button"
+              onClick={() => {
+                const c = selectedCustomer
+                setSelectedCustomer(null)
+                newInvoiceFor(c)
+              }}
+              className="btn-primary btn-sm"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              New invoice for this customer
+            </button>
+          )
+        }
+      >
+        {selectedCustomer && (
+          <>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 border-b border-[#EEF0F4] text-[13px]">
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Business name</dt>
+                <dd className="font-semibold text-[#111827]">{selectedCustomer.business_name || '—'}</dd>
               </div>
-              <button
-                onClick={() => setSelectedCustomer(null)}
-                className="w-8 h-8 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Area / location</dt>
+                <dd className="font-semibold text-[#111827]">{selectedCustomer.area || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Phone</dt>
+                <dd className="font-semibold text-[#111827]">{selectedCustomer.phone || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#6B7280]">Email</dt>
+                <dd className="font-semibold text-[#111827] break-all">{selectedCustomer.email || '—'}</dd>
+              </div>
+            </dl>
 
-            {/* Customer Details Info */}
-            <div className="grid grid-cols-2 gap-4 py-4 border-b border-[#EEF0F4] text-[13px]">
-              <div>
-                <span className="text-[11px] text-[#9CA3AF] block">Business Name</span>
-                <span className="font-semibold text-[#111827]">{selectedCustomer.business_name}</span>
-              </div>
-              <div>
-                <span className="text-[11px] text-[#9CA3AF] block">Area / Location</span>
-                <span className="font-semibold text-[#111827]">{selectedCustomer.area || 'Wholesale'}</span>
-              </div>
-              <div>
-                <span className="text-[11px] text-[#9CA3AF] block">Phone Number</span>
-                <span className="font-semibold text-[#111827]">{selectedCustomer.phone || 'N/A'}</span>
-              </div>
-              <div>
-                <span className="text-[11px] text-[#9CA3AF] block">Email</span>
-                <span className="font-semibold text-[#111827]">{selectedCustomer.email || 'N/A'}</span>
-              </div>
-            </div>
-
-            {/* Invoices List */}
             <div className="pt-4">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[14px] font-bold text-[#111827]">Invoice History</h3>
-                <span className="text-[12px] font-semibold text-[#2F66F6]">
-                  Total: {formatCurrency(selectedCustomer.total_spend)}
+                <h3 className="text-[14px] font-bold text-[#111827]">Invoice history</h3>
+                <span className="text-[12.5px] font-semibold text-[#1E4DD8]">
+                  Total spend: {formatCurrency(selectedCustomer.total_spend)}
                 </span>
               </div>
 
-              {customerInvoices?.items && customerInvoices.items.length > 0 ? (
-                <div className="divide-y divide-[#EEF0F4] border border-[#EEF0F4] rounded-[14px] overflow-hidden">
+              {isHistoryLoading ? (
+                <LoadingState label="Loading invoices…" className="py-8" />
+              ) : customerInvoices?.items && customerInvoices.items.length > 0 ? (
+                <ul className="divide-y divide-[#EEF0F4] border border-[#EEF0F4] rounded-[14px] overflow-hidden">
                   {customerInvoices.items.map((inv: Invoice) => (
-                    <div key={inv.id} className="p-3 flex items-center justify-between hover:bg-[#F9FAFB] transition-colors">
+                    <li key={inv.id} className="p-3 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F9FAFB] transition-colors">
                       <div>
                         <button
+                          type="button"
                           onClick={() => {
                             setSelectedCustomer(null)
                             navigate(`/invoices?search=${encodeURIComponent(inv.invoice_number)}`)
                           }}
-                          className="text-[13px] font-bold text-[#2F66F6] hover:underline flex items-center gap-1"
+                          className="text-[13px] font-bold text-[#1E4DD8] hover:underline flex items-center gap-1 rounded"
                         >
                           {inv.invoice_number}
-                          <ExternalLink className="w-3 h-3" />
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </button>
-                        <span className="text-[11px] text-[#6B7280]">{formatDate(inv.invoice_date)}</span>
+                        <span className="text-[11.5px] text-[#4B5563]">{formatDate(inv.invoice_date)}</span>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#EAF1FF] text-[#2F66F6]">
-                          {inv.status}
-                        </span>
-                        <span className="text-[13px] font-bold text-[#111827]">
-                          {formatCurrency(inv.grand_total)}
-                        </span>
-                        <button
-                          onClick={() => {
-                            toast.info(`Downloading A4 PDF for ${inv.invoice_number}…`)
-                            window.open(`/api/invoices/${inv.id}/pdf`, '_blank')
-                          }}
-                          className="w-7 h-7 rounded-[8px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] text-[#6B7280] hover:text-[#2F66F6] flex items-center justify-center transition-all"
-                          title="Download A4 PDF"
+                        <StatusBadge status={inv.status} />
+                        <span className="text-[13px] font-bold text-[#111827] font-mono">{formatCurrency(inv.grand_total)}</span>
+                        <a
+                          href={`/api/invoices/${inv.id}/pdf`}
+                          target="_blank"
+                          rel="noopener"
+                          className="icon-btn"
+                          aria-label={`Open PDF of ${inv.invoice_number}`}
+                          title="Open PDF"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        </a>
                       </div>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               ) : (
-                <div className="py-6 text-center text-[13px] text-[#6B7280]">No linked invoices found.</div>
+                <EmptyState title="No invoices for this customer yet" className="py-8" />
               )}
             </div>
+          </>
+        )}
+      </Modal>
 
-            <div className="mt-6 flex justify-end">
-              <button
-                onClick={() => setSelectedCustomer(null)}
-                className="px-5 py-2 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4]"
-              >
-                Close
-              </button>
+      {/* Add customer */}
+      <Modal
+        open={isAddModalOpen}
+        onClose={closeAdd}
+        busy={createMutation.isPending}
+        title="Add customer"
+        description="Only the name and area are required."
+        footer={
+          <>
+            <button type="button" onClick={closeAdd} disabled={createMutation.isPending} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" form="add-customer-form" disabled={createMutation.isPending} aria-busy={createMutation.isPending} className="btn-primary">
+              {createMutation.isPending ? 'Saving…' : 'Save customer'}
+            </button>
+          </>
+        }
+      >
+        <form id="add-customer-form" noValidate onSubmit={handleAddSubmit} className="flex flex-col gap-4">
+          <div>
+            <label htmlFor={f.name} className="field-label">
+              Customer / shop name *
+            </label>
+            <input
+              id={f.name}
+              type="text"
+              value={newCustomer.name}
+              onChange={(e) => {
+                setNewCustomer({ ...newCustomer, name: e.target.value })
+                if (formErrors.name) setFormErrors({ ...formErrors, name: undefined })
+              }}
+              placeholder="e.g. Laxmi Hardware"
+              aria-invalid={formErrors.name ? true : undefined}
+              aria-describedby={formErrors.name ? `${f.name}-err` : undefined}
+              className="field-input"
+            />
+            {formErrors.name && (
+              <p id={`${f.name}-err`} className="field-error">
+                {formErrors.name}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor={f.area} className="field-label">
+                Area / location *
+              </label>
+              <input
+                id={f.area}
+                type="text"
+                value={newCustomer.area}
+                onChange={(e) => {
+                  setNewCustomer({ ...newCustomer, area: e.target.value })
+                  if (formErrors.area) setFormErrors({ ...formErrors, area: undefined })
+                }}
+                placeholder="e.g. Hyderabad"
+                aria-invalid={formErrors.area ? true : undefined}
+                aria-describedby={formErrors.area ? `${f.area}-err` : undefined}
+                className="field-input"
+              />
+              {formErrors.area && (
+                <p id={`${f.area}-err`} className="field-error">
+                  {formErrors.area}
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor={f.phone} className="field-label">
+                Phone
+              </label>
+              <input
+                id={f.phone}
+                type="tel"
+                autoComplete="tel"
+                value={newCustomer.phone}
+                onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
+                placeholder="+91 98765 43210"
+                className="field-input"
+              />
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Add Customer Modal */}
-      {isAddModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
-          onClick={() => setIsAddModalOpen(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150"
-          >
-            <div className="flex items-center justify-between pb-4 border-b border-[#EEF0F4]">
-              <h2 className="text-[18px] font-bold text-[#111827]">Add New Customer</h2>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="w-8 h-8 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280]"
-              >
-                <X className="w-4 h-4" />
-              </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor={f.email} className="field-label">
+                Email <span className="font-normal text-[#6B7280]">(optional)</span>
+              </label>
+              <input
+                id={f.email}
+                type="email"
+                value={newCustomer.email}
+                onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })}
+                placeholder="customer@example.com"
+                className="field-input"
+              />
             </div>
-
-            <form onSubmit={handleAddSubmit} className="flex flex-col gap-4 mt-4">
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Customer / Shop Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newCustomer.name}
-                  onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
-                  placeholder="e.g. Laxmi Hardware"
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                    Area / Location *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newCustomer.area}
-                    onChange={(e) => setNewCustomer({ ...newCustomer, area: e.target.value })}
-                    placeholder="e.g. Hyderabad, Wholesale"
-                    className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                    Phone Number
-                  </label>
-                  <input
-                    type="text"
-                    value={newCustomer.phone}
-                    onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
-                    placeholder="+91 98765 43210"
-                    className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Email (Optional)
-                </label>
-                <input
-                  type="email"
-                  value={newCustomer.email}
-                  onChange={(e) => setNewCustomer({ ...newCustomer, email: e.target.value })}
-                  placeholder="customer@domain.com"
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                />
-              </div>
-
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Billing Address
-                </label>
-                <textarea
-                  rows={2}
-                  value={newCustomer.billing_address}
-                  onChange={(e) => setNewCustomer({ ...newCustomer, billing_address: e.target.value })}
-                  placeholder="Street address, Market complex..."
-                  className="w-full p-2.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EEF0F4]">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 rounded-full border border-[#EEF0F4] text-[13px] font-semibold text-[#111827] hover:bg-[#F9FAFB]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending}
-                  className="px-6 py-2 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4]"
-                >
-                  {createMutation.isPending ? 'Saving…' : 'Save Customer'}
-                </button>
-              </div>
-            </form>
+            <div>
+              <label htmlFor={f.gstin} className="field-label">
+                GSTIN <span className="font-normal text-[#6B7280]">(optional)</span>
+              </label>
+              <input
+                id={f.gstin}
+                type="text"
+                value={newCustomer.gstin}
+                onChange={(e) => setNewCustomer({ ...newCustomer, gstin: e.target.value })}
+                placeholder="36ABCDE1234F1Z5"
+                maxLength={15}
+                className="field-input uppercase"
+              />
+            </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor={f.address} className="field-label">
+              Billing address
+            </label>
+            <textarea
+              id={f.address}
+              rows={2}
+              value={newCustomer.billing_address}
+              onChange={(e) => setNewCustomer({ ...newCustomer, billing_address: e.target.value })}
+              placeholder="Street, market or complex"
+              className="field-input h-auto py-2.5"
+            />
+          </div>
+        </form>
+      </Modal>
     </div>
   )
 }

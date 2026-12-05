@@ -1,4 +1,4 @@
-from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -48,8 +48,12 @@ async def get_database_status(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)]
 ):
-    version = db.execute(text("SELECT version()")).scalar()
-    
+    dialect = db.bind.dialect.name if db.bind else "postgresql"
+    if dialect == "sqlite":
+        version = f"SQLite {db.execute(text('SELECT sqlite_version()')).scalar()}"
+    else:
+        version = db.execute(text("SELECT version()")).scalar()
+
     tables_meta = [
         {"name": "invoices", "label": "Invoices", "description": "Customer tax invoices and billing ledger", "route": "/invoices"},
         {"name": "invoice_items", "label": "Invoice Line Items", "description": "Product line items, rates, and tax calculations", "route": "/invoices"},
@@ -76,12 +80,18 @@ async def get_database_status(
                 "row_count": cnt
             })
         except Exception:
-            pass
+            db.rollback()  # keep the session usable (PostgreSQL aborts the transaction on error)
 
     bind_url = db.bind.url if db.bind else None
-    host_str = f"{bind_url.host}:{bind_url.port}" if bind_url and bind_url.port else (str(bind_url.host) if bind_url else "127.0.0.1:5432")
-    db_name = bind_url.database if bind_url and bind_url.database else settings.DB_NAME
-    engine_name = (version.split(",")[0] if version else "PostgreSQL").strip()
+    if dialect == "sqlite":
+        db_path = bind_url.database if bind_url and bind_url.database else ""
+        host_str = "Local file on this computer"
+        db_name = Path(db_path).name if db_path else "bb_exl.db"
+        engine_name = version
+    else:
+        host_str = f"{bind_url.host}:{bind_url.port}" if bind_url and bind_url.port else (str(bind_url.host) if bind_url else "127.0.0.1:5432")
+        db_name = bind_url.database if bind_url and bind_url.database else settings.DB_NAME
+        engine_name = (version.split(",")[0] if version else "PostgreSQL").strip()
 
     return {
         "status": "online",
@@ -92,6 +102,7 @@ async def get_database_status(
         "public_tables": len(table_stats),
         "total_records": total_rows,
         "tables": table_stats,
-        "last_backup": datetime.now().strftime("%d %b %Y, %I:%M %p"),
+        # Backups are Excel exports made on demand; the app does not track when one was last taken.
+        "last_backup": None,
         "connected": True
     }

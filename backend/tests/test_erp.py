@@ -349,3 +349,58 @@ def test_invoice_creation_new_customer_no_gst():
     # Clean up test invoice
     delete_test_invoice(data["id"])
 
+
+
+def _create_dated_invoice(cookies, invoice_date, amount):
+    res = client.post("/api/invoices", json={
+        "shop_name": f"Period Test {invoice_date}",
+        "area": "Test",
+        "invoice_type": "CURRENT",
+        "invoice_date": invoice_date,
+        "items": [{"product_name": "Period item", "quantity": 1, "unit_price": amount, "discount": 0, "tax_rate": 0}],
+        "extra_charges": 0,
+    }, cookies=cookies)
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def test_dashboard_revenue_respects_selected_period():
+    from datetime import date, timedelta
+    cookies = get_auth_cookies()
+    old_day = (date.today() - timedelta(days=200)).isoformat()
+    inv_id = _create_dated_invoice(cookies, old_day, 12345.0)
+    try:
+        week = client.get("/api/dashboard/summary?days=7", cookies=cookies).json()
+        year = client.get("/api/dashboard/summary?days=365", cookies=cookies).json()
+        assert float(year["total_revenue"]) - float(week["total_revenue"]) >= 12345.0
+        assert all(p["full_date"] >= (date.today() - timedelta(days=7)).isoformat() for p in week["daily_sales_points"])
+    finally:
+        delete_test_invoice(inv_id)
+
+
+def test_invoice_list_last_month_filter():
+    from datetime import date, timedelta
+    cookies = get_auth_cookies()
+    first_this_month = date.today().replace(day=1)
+    last_month_day = (first_this_month - timedelta(days=1)).replace(day=15)
+    inv_id = _create_dated_invoice(cookies, last_month_day.isoformat(), 10.0)
+    try:
+        res = client.get("/api/invoices", params={"time_range": "last_month", "page_size": 100}, cookies=cookies)
+        assert res.status_code == 200
+        items = res.json()["items"]
+        assert any(i["id"] == inv_id for i in items)
+        for i in items:
+            assert i["invoice_date"] < first_this_month.isoformat()
+    finally:
+        delete_test_invoice(inv_id)
+
+
+def test_database_status_endpoint_reports_active_engine():
+    cookies = get_auth_cookies()
+    res = client.get("/api/settings/database", cookies=cookies)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["connected"] is True
+    assert data["engine"]
+    assert data["total_records"] > 0
+    assert data["last_backup"] is None

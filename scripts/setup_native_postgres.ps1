@@ -204,7 +204,7 @@ if not user_env.exists():
     admin_pw = secrets.token_urlsafe(12)
     content = f'''# BB_EXL Local Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
-VERSION="1.0.0"
+VERSION="1.1.0"
 ENVIRONMENT="production"
 
 # Native PostgreSQL Configuration

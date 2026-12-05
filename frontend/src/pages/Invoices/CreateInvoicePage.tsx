@@ -1,33 +1,81 @@
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams, useParams, Link } from 'react-router-dom'
-import {
-  Package,
-  Trash2,
-  FileText,
-  ArrowLeft,
-  Edit2,
-  AlertTriangle,
-  Plus,
-  Minus,
-  CheckCircle2,
-  Calendar,
-} from 'lucide-react'
+import { Package, Trash2, FileText, ArrowLeft, Edit2, AlertTriangle, Plus, Minus, Keyboard } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { customersApi, productsApi, invoicesApi } from '@/services/api'
 import type { Customer, Product } from '@/types'
-import { formatCurrency, formatDate } from '@/lib/utils'
+import { cn, formatCurrency } from '@/lib/utils'
+import { getApiErrorMessage } from '@/lib/errors'
+import { Combobox } from '@/components/ui/Combobox'
+import { ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/States'
+import { useUnsavedChangesGuard } from '@/hooks/useUiHelpers'
 import { toast } from 'sonner'
 
-interface AddedItem {
+/** Quantity and price are kept as typed text so fields can be cleared and retyped freely. */
+interface LineItem {
   id: string
   product_id?: string
   product_name: string
   sku?: string
-  quantity: number
-  unit_price: number
+  quantity: string
+  unit_price: string
   discount: number
-  tax_rate: number
-  line_total: number
+}
+
+type InvoiceType = 'CURRENT' | 'ALL_BILLS'
+
+const newId = () => Math.random().toString(36).slice(2, 10)
+const num = (v: string) => {
+  const n = parseFloat(v)
+  return Number.isFinite(n) ? n : NaN
+}
+const todayIso = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+interface FormErrors {
+  shopName?: string
+  items?: string
+  product?: string
+  quantity?: string
+  price?: string
+  extraCharges?: string
+  lines?: Record<string, string>
+}
+
+interface FormSnapshot {
+  selectedCustomerId: string
+  shopName: string
+  area: string
+  invoiceDate: string
+  notes: string
+  invoiceType: InvoiceType
+  items: LineItem[]
+  extraChargesDesc: string
+  extraChargesAmount: string
+}
+
+/** Comparable fingerprint of the form, used to detect unsaved changes. */
+const snapshotOf = (f: FormSnapshot) =>
+  JSON.stringify({
+    c: f.selectedCustomerId,
+    s: f.shopName.trim(),
+    a: f.area.trim(),
+    d: f.invoiceDate,
+    n: f.notes.trim(),
+    t: f.invoiceType,
+    i: f.items.map((i) => [i.product_name, String(num(i.quantity)), String(num(i.unit_price))]),
+    ed: f.extraChargesDesc.trim(),
+    ea: String(num(f.extraChargesAmount) || 0),
+  })
+
+const STATUS_LABEL: Record<string, string> = {
+  DRAFT: 'Draft',
+  ISSUED: 'Issued',
+  PARTIALLY_PAID: 'Partly paid',
+  PAID: 'Paid',
+  CANCELLED: 'Cancelled',
 }
 
 export const CreateInvoicePage: React.FC = () => {
@@ -35,893 +83,959 @@ export const CreateInvoicePage: React.FC = () => {
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const { id: routeEditId } = useParams<{ id?: string }>()
+  const ids = {
+    area: useId(),
+    date: useId(),
+    notes: useId(),
+    qty: useId(),
+    price: useId(),
+    extraDesc: useId(),
+    extraAmount: useId(),
+    shop: useId(),
+    product: useId(),
+  }
 
-  // Edit Mode detection
   const editId = routeEditId || searchParams.get('edit_id') || ''
   const isEditMode = Boolean(editId)
 
-  // Pre-filled customer from query params if coming from Customers page
+  // Prefill from the Customers page ("Create invoice for this customer")
   const initialCustomerId = searchParams.get('customer_id') || ''
   const initialName = searchParams.get('name') || ''
   const initialArea = searchParams.get('area') || ''
 
-  // Form States
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(initialCustomerId)
-  const [shopName, setShopName] = useState<string>(initialName)
-  const [area, setArea] = useState<string>(initialArea)
-  const [invoiceDate, setInvoiceDate] = useState<string>(() => {
-    const d = new Date()
-    const year = d.getFullYear()
-    const month = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
-  })
-  const [notes, setNotes] = useState<string>('')
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomerId)
+  const [shopName, setShopName] = useState(initialName)
+  const [area, setArea] = useState(initialArea)
+  const [invoiceDate, setInvoiceDate] = useState(todayIso)
+  const [notes, setNotes] = useState('')
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>('CURRENT')
 
-  // Product Selection Form States
   const [productSearch, setProductSearch] = useState('')
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
-  const [quantity, setQuantity] = useState<string>('1')
-  const [unitPrice, setUnitPrice] = useState<string>('')
+  const [quantity, setQuantity] = useState('1')
+  const [unitPrice, setUnitPrice] = useState('')
 
-  // Added Products List
-  const [items, setItems] = useState<AddedItem[]>([])
-
-  // Extra charges
+  const [items, setItems] = useState<LineItem[]>([])
   const [extraChargesDesc, setExtraChargesDesc] = useState('')
   const [extraChargesAmount, setExtraChargesAmount] = useState('')
 
-  // Invoice Type
-  const [invoiceType, setInvoiceType] = useState<'CURRENT' | 'ALL_BILLS'>('CURRENT')
+  const [errors, setErrors] = useState<FormErrors>({})
+  const [announcement, setAnnouncement] = useState('')
+  const productInputRef = useRef<HTMLInputElement>(null)
 
-  // Fetch Customers & Products for autocomplete
   const { data: customers = [] } = useQuery({
     queryKey: ['customersAutocomplete'],
     queryFn: () => customersApi.list(),
   })
-
   const { data: products = [] } = useQuery({
     queryKey: ['productsAutocomplete'],
     queryFn: () => productsApi.list(),
   })
 
-  // Fetch Existing Invoice if in Edit Mode
   const {
     data: existingInvoice,
     isLoading: isLoadingExisting,
     isError: isExistingError,
+    error: existingError,
+    refetch: refetchExisting,
   } = useQuery({
     queryKey: ['invoiceToEdit', editId],
     queryFn: () => invoicesApi.get(editId),
     enabled: isEditMode,
   })
 
-  // Populate data when existingInvoice is loaded
-  useEffect(() => {
-    if (existingInvoice) {
-      setSelectedCustomerId(existingInvoice.customer_id || '')
-      setShopName(existingInvoice.customer_name_snapshot || '')
-      setArea(existingInvoice.customer_area_snapshot || '')
-      setInvoiceType(existingInvoice.invoice_type || 'CURRENT')
-      setInvoiceDate(existingInvoice.invoice_date || '')
-      setNotes(existingInvoice.notes || '')
-      setExtraChargesDesc(existingInvoice.extra_charges_description || '')
-      setExtraChargesAmount(
-        existingInvoice.extra_charges ? String(existingInvoice.extra_charges) : ''
-      )
+  // ---- Unsaved-changes tracking -------------------------------------------------
+  const snapshot = useMemo(
+    () =>
+      snapshotOf({
+        selectedCustomerId,
+        shopName,
+        area,
+        invoiceDate,
+        notes,
+        invoiceType,
+        items,
+        extraChargesDesc,
+        extraChargesAmount,
+      }),
+    [selectedCustomerId, shopName, area, invoiceDate, notes, invoiceType, items, extraChargesDesc, extraChargesAmount]
+  )
+  // Create mode: the untouched (possibly prefilled) form is the baseline; edit mode: the loaded invoice
+  const [baseline, setBaseline] = useState<string | null>(() =>
+    isEditMode
+      ? null
+      : snapshotOf({
+          selectedCustomerId: initialCustomerId,
+          shopName: initialName,
+          area: initialArea,
+          invoiceDate: todayIso(),
+          notes: '',
+          invoiceType: 'CURRENT',
+          items: [],
+          extraChargesDesc: '',
+          extraChargesAmount: '',
+        })
+  )
 
-      if (existingInvoice.items && existingInvoice.items.length > 0) {
-        setItems(
-          existingInvoice.items.map((it: any) => {
-            const qty = Number(it.quantity)
-            const price = Number(it.unit_price)
-            const lineTotal = qty * price
-            return {
-              id: it.id || Math.random().toString(36).substring(2, 9),
-              product_id: it.product_id || undefined,
-              product_name: it.product_name_snapshot,
-              sku: it.sku_snapshot || undefined,
-              quantity: qty,
-              unit_price: price,
-              discount: Number(it.discount || 0),
-              tax_rate: 0,
-              line_total: lineTotal,
-            }
-          })
-        )
-      }
+  // Edit mode: load the invoice into the form
+  useEffect(() => {
+    if (!existingInvoice) return
+    const loaded: FormSnapshot = {
+      selectedCustomerId: existingInvoice.customer_id || '',
+      shopName: existingInvoice.customer_name_snapshot || '',
+      area: existingInvoice.customer_area_snapshot || '',
+      invoiceType: (existingInvoice.invoice_type as InvoiceType) || 'CURRENT',
+      invoiceDate: existingInvoice.invoice_date || todayIso(),
+      notes: existingInvoice.notes || '',
+      extraChargesDesc: existingInvoice.extra_charges_description || '',
+      extraChargesAmount: Number(existingInvoice.extra_charges) ? String(existingInvoice.extra_charges) : '',
+      items: (existingInvoice.items || []).map((it: any) => ({
+        id: it.id || newId(),
+        product_id: it.product_id || undefined,
+        product_name: it.product_name_snapshot,
+        sku: it.sku_snapshot || undefined,
+        quantity: String(Number(it.quantity)),
+        unit_price: String(Number(it.unit_price)),
+        discount: Number(it.discount || 0),
+      })),
     }
+    setSelectedCustomerId(loaded.selectedCustomerId)
+    setShopName(loaded.shopName)
+    setArea(loaded.area)
+    setInvoiceType(loaded.invoiceType)
+    setInvoiceDate(loaded.invoiceDate)
+    setNotes(loaded.notes)
+    setExtraChargesDesc(loaded.extraChargesDesc)
+    setExtraChargesAmount(loaded.extraChargesAmount)
+    setItems(loaded.items)
+    setBaseline(snapshotOf(loaded))
   }, [existingInvoice])
 
-  // Set initial customer if passed in URL for create mode
+  const isDirty = baseline !== null && snapshot !== baseline
+  const { allowNavigation } = useUnsavedChangesGuard(isDirty)
+
+  // Prefilled customer id from the URL: fill the area if it was not passed
   useEffect(() => {
     if (!isEditMode && initialCustomerId && customers.length > 0 && !shopName) {
       const c = customers.find((x) => x.id === initialCustomerId)
       if (c) {
         setShopName(c.name)
         setArea(c.area)
+        // a prefilled customer is not an unsaved change
+        setBaseline(
+          snapshotOf({
+            selectedCustomerId: initialCustomerId,
+            shopName: c.name,
+            area: c.area,
+            invoiceDate: todayIso(),
+            notes: '',
+            invoiceType: 'CURRENT',
+            items: [],
+            extraChargesDesc: '',
+            extraChargesAmount: '',
+          })
+        )
       }
     }
   }, [isEditMode, initialCustomerId, customers, shopName])
 
-  // Select customer from suggestions
+  // ---- Totals -----------------------------------------------------------------
+  const lineTotal = (it: LineItem) => {
+    const q = num(it.quantity)
+    const p = num(it.unit_price)
+    return Number.isFinite(q) && Number.isFinite(p) ? q * p - (it.discount || 0) : 0
+  }
+  const productSubtotal = items.reduce((acc, it) => acc + lineTotal(it), 0)
+  const extraCharges = num(extraChargesAmount) || 0
+  const grandTotal = productSubtotal + extraCharges
+  const totalQty = items.reduce((acc, it) => acc + (num(it.quantity) || 0), 0)
+
+  // ---- Customer & product selection ---------------------------------------------
   const handleSelectCustomer = (c: Customer) => {
     setSelectedCustomerId(c.id)
     setShopName(c.name)
     setArea(c.area)
+    setErrors((e) => ({ ...e, shopName: undefined }))
   }
 
-  // Select product from suggestions
   const handleSelectProduct = (p: Product) => {
     setSelectedProduct(p)
     setProductSearch(p.name)
-    setUnitPrice(p.selling_price.toString())
+    setUnitPrice(String(p.selling_price))
+    setErrors((e) => ({ ...e, product: undefined, price: undefined }))
+    // jump straight to quantity (selected, so typing replaces it) and add the line with Enter
+    const qtyInput = document.getElementById(ids.qty) as HTMLInputElement | null
+    qtyInput?.focus()
+    qtyInput?.select()
   }
 
-  // Add Product to Invoice
   const handleAddProduct = () => {
-    const trimmedSearch = productSearch.trim()
-    if (!trimmedSearch) {
-      toast.error('Please enter or select a product name.')
+    const name = productSearch.trim()
+    const matched =
+      selectedProduct || products.find((p) => p.name.trim().toLowerCase() === name.toLowerCase()) || null
+    const qty = num(quantity)
+    const price = unitPrice.trim() !== '' ? num(unitPrice) : matched ? Number(matched.selling_price) : NaN
+
+    const next: FormErrors = {}
+    if (!name) next.product = 'Enter or choose a product.'
+    if (!Number.isFinite(qty) || qty <= 0) next.quantity = 'Must be more than 0.'
+    if (!Number.isFinite(price) || price < 0) next.price = 'Enter a price of 0 or more.'
+    setErrors((e) => ({ ...e, product: next.product, quantity: next.quantity, price: next.price }))
+    if (next.product || next.quantity || next.price) {
+      const firstId = next.product ? ids.product : next.quantity ? ids.qty : ids.price
+      document.getElementById(firstId)?.focus()
       return
     }
 
-    // Auto-match against catalog if typed exact name without clicking suggestion
-    const matched = selectedProduct || products.find(
-      (p) => p.name.trim().toLowerCase() === trimmedSearch.toLowerCase()
-    )
-
-    const effectivePrice = unitPrice !== '' ? parseFloat(unitPrice) : (matched ? Number(matched.selling_price) : NaN)
-    const qty = parseFloat(quantity)
-
-    if (isNaN(qty) || qty <= 0) {
-      toast.error('Quantity must be greater than zero.')
-      return
-    }
-    if (isNaN(effectivePrice) || effectivePrice < 0) {
-      toast.error('Unit price must be a valid amount.')
-      return
-    }
-
-    const lineTotal = qty * effectivePrice
-
-    const newItem: AddedItem = {
-      id: Math.random().toString(36).substring(2, 9),
+    const item: LineItem = {
+      id: newId(),
       product_id: matched?.id,
-      product_name: matched ? matched.name : trimmedSearch,
+      product_name: matched ? matched.name : name,
       sku: matched?.sku,
-      quantity: qty,
-      unit_price: effectivePrice,
+      quantity: String(qty),
+      unit_price: String(price),
       discount: 0,
-      tax_rate: 0,
-      line_total: lineTotal,
     }
-
-    setItems((prev) => [...prev, newItem])
+    setItems((prev) => [...prev, item])
+    setErrors((e) => ({ ...e, items: undefined }))
     setProductSearch('')
     setSelectedProduct(null)
     setQuantity('1')
     setUnitPrice('')
-    toast.success(`Added ${newItem.product_name} to invoice.`)
+    setAnnouncement(`Added ${item.product_name}. ${items.length + 1} products on this invoice.`)
+    productInputRef.current?.focus()
   }
 
-  const handleRemoveItem = (id: string) => {
-    setItems((prev) => prev.filter((x) => x.id !== id))
-  }
-
-  // Direct adjustments to added items
-  const handleUpdateItemQty = (id: string, delta: number) => {
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          const newQty = Math.max(1, Math.round((item.quantity + delta) * 100) / 100)
-          return {
-            ...item,
-            quantity: newQty,
-            line_total: newQty * item.unit_price,
-          }
-        }
-        return item
-      })
-    )
-  }
-
-  const handleUpdateItemQtyInput = (id: string, val: string) => {
-    const num = parseFloat(val)
-    if (isNaN(num) || num <= 0) return
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          return {
-            ...item,
-            quantity: num,
-            line_total: num * item.unit_price,
-          }
-        }
-        return item
-      })
-    )
-  }
-
-  const handleUpdateItemPriceInput = (id: string, val: string) => {
-    const num = parseFloat(val)
-    if (isNaN(num) || num < 0) return
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          return {
-            ...item,
-            unit_price: num,
-            line_total: item.quantity * num,
-          }
-        }
-        return item
-      })
-    )
-  }
-
-  const handleClearAll = () => {
-    if (isEditMode) {
-      if (confirm('Discard your unsaved edits and return to invoices?')) {
-        navigate('/invoices')
-      }
-      return
+  const addOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      handleAddProduct()
     }
+  }
 
-    if (items.length > 0 && !confirm('Are you sure you want to clear all added products?')) {
-      return
-    }
+  const updateItem = (id: string, patch: Partial<LineItem>) => {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)))
+    setErrors((e) => {
+      if (!e.lines?.[id]) return e
+      const lines = { ...e.lines }
+      delete lines[id]
+      return { ...e, lines }
+    })
+  }
+
+  const stepQty = (it: LineItem, delta: number) => {
+    const current = num(it.quantity) || 0
+    const next = Math.max(1, Math.round((current + delta) * 100) / 100)
+    updateItem(it.id, { quantity: String(next) })
+  }
+
+  const removeItem = (it: LineItem) => {
+    setItems((prev) => prev.filter((x) => x.id !== it.id))
+    setAnnouncement(`Removed ${it.product_name}.`)
+  }
+
+  const handleClearForm = () => {
+    if (isDirty && !window.confirm('Clear this invoice? Everything you entered will be removed.')) return
     setItems([])
     setShopName('')
     setArea('')
     setSelectedCustomerId('')
+    setNotes('')
     setExtraChargesDesc('')
     setExtraChargesAmount('')
+    setInvoiceType('CURRENT')
+    setInvoiceDate(todayIso())
+    setErrors({})
+    setBaseline(
+      snapshotOf({
+        selectedCustomerId: '',
+        shopName: '',
+        area: '',
+        invoiceDate: todayIso(),
+        notes: '',
+        invoiceType: 'CURRENT',
+        items: [],
+        extraChargesDesc: '',
+        extraChargesAmount: '',
+      })
+    )
   }
 
-  // Financial Calculations
-  const productSubtotal = items.reduce((acc, curr) => acc + curr.quantity * curr.unit_price, 0)
-  const extraCharges = parseFloat(extraChargesAmount) || 0
-  const grandTotal = productSubtotal + extraCharges
+  // ---- Save ---------------------------------------------------------------------
+  const onSaved = (data: any, verb: string) => {
+    queryClient.invalidateQueries({ queryKey: ['invoices'] })
+    queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
+    queryClient.invalidateQueries({ queryKey: ['customers'] })
+    queryClient.invalidateQueries({ queryKey: ['invoiceDetails'] })
+    queryClient.invalidateQueries({ queryKey: ['invoiceToEdit', editId] })
+    toast.success(`Invoice ${data.invoice_number} ${verb}.`)
+    allowNavigation()
+    navigate('/invoices')
+  }
 
-  // Create Invoice Mutation
   const createInvoiceMutation = useMutation({
     mutationFn: invoicesApi.create,
-    onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      queryClient.invalidateQueries({ queryKey: ['customers'] })
-      toast.success(`Invoice ${data.invoice_number} generated successfully!`)
-      navigate('/invoices')
-    },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to generate invoice.')
-    },
+    onSuccess: (data: any) => onSaved(data, 'created'),
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not create the invoice.')),
   })
-
-  // Update Invoice Mutation
   const updateInvoiceMutation = useMutation({
     mutationFn: (payload: any) => invoicesApi.update(editId, payload),
-    onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      queryClient.invalidateQueries({ queryKey: ['invoiceDetails', editId] })
-      toast.success(`Invoice ${data.invoice_number} updated successfully!`)
-      navigate('/invoices')
-    },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to update invoice.')
-    },
+    onSuccess: (data: any) => onSaved(data, 'updated'),
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save the invoice.')),
   })
 
   const isSubmitting = createInvoiceMutation.isPending || updateInvoiceMutation.isPending
   const isCancelled = existingInvoice?.status === 'CANCELLED'
 
   const handleSubmitInvoice = () => {
-    if (isCancelled) {
-      toast.error('Cannot edit a cancelled invoice.')
+    if (isSubmitting || isCancelled) return
+
+    const next: FormErrors = {}
+    if (!shopName.trim()) next.shopName = 'Enter or choose the customer’s shop name.'
+    if (items.length === 0) next.items = 'Add at least one product.'
+    const lines: Record<string, string> = {}
+    for (const it of items) {
+      const q = num(it.quantity)
+      const p = num(it.unit_price)
+      if (!Number.isFinite(q) || q <= 0) lines[it.id] = 'Quantity must be more than 0.'
+      else if (!Number.isFinite(p) || p < 0) lines[it.id] = 'Price must be 0 or more.'
+    }
+    if (Object.keys(lines).length) next.lines = lines
+    if (extraChargesAmount.trim() && (!Number.isFinite(num(extraChargesAmount)) || num(extraChargesAmount) < 0)) {
+      next.extraCharges = 'Enter an amount of 0 or more.'
+    }
+    setErrors(next)
+
+    if (next.shopName || next.items || next.lines || next.extraCharges) {
+      toast.error('Please fix the highlighted fields.')
+      const target = next.shopName
+        ? ids.shop
+        : next.items
+          ? ids.product
+          : next.lines
+            ? `qty-${Object.keys(lines)[0]}`
+            : ids.extraAmount
+      document.getElementById(target)?.focus()
       return
     }
 
-    if (!shopName.trim()) {
-      toast.error('Please enter or select a customer shop name.')
-      return
-    }
-    if (items.length === 0) {
-      toast.error('Please add at least one product to the invoice.')
-      return
-    }
-
-    const payload: any = {
+    const payload = {
       customer_id: selectedCustomerId || undefined,
       shop_name: shopName.trim(),
       area: area.trim() || 'Wholesale',
       invoice_type: invoiceType,
       invoice_date: invoiceDate || undefined,
-      notes: notes || undefined,
+      notes: notes.trim() || undefined,
       items: items.map((it) => ({
         product_id: it.product_id || undefined,
         product_name: it.product_name,
         sku: it.sku || undefined,
-        quantity: it.quantity,
-        unit_price: it.unit_price,
+        quantity: num(it.quantity),
+        unit_price: num(it.unit_price),
         discount: it.discount || 0,
         tax_rate: 0,
       })),
       extra_charges: extraCharges,
-      extra_charges_description: extraChargesDesc || undefined,
+      extra_charges_description: extraChargesDesc.trim() || undefined,
     }
 
-    if (isEditMode) {
-      updateInvoiceMutation.mutate(payload)
-    } else {
-      createInvoiceMutation.mutate(payload)
-    }
+    if (isEditMode) updateInvoiceMutation.mutate(payload)
+    else createInvoiceMutation.mutate(payload)
   }
 
+  // Ctrl+S / Ctrl+Enter saves the invoice
+  const submitRef = useRef(handleSubmitInvoice)
+  useEffect(() => {
+    submitRef.current = handleSubmitInvoice
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) {
+        e.preventDefault()
+        submitRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // ---- Render -------------------------------------------------------------------
   if (isEditMode && isLoadingExisting) {
-    return (
-      <div className="min-h-[400px] flex flex-col items-center justify-center gap-3">
-        <div className="w-9 h-9 border-3 border-[#2F66F6] border-t-transparent rounded-full animate-spin"></div>
-        <p className="text-[13px] font-semibold text-[#6B7280]">
-          Loading invoice details for editing…
-        </p>
-      </div>
-    )
+    return <LoadingState label="Loading the invoice…" className="min-h-[400px]" />
   }
 
   if (isEditMode && isExistingError) {
     return (
-      <div className="bg-white border border-[#FCA5A5] rounded-[16px] p-8 text-center max-w-lg mx-auto my-12 shadow-sm">
-        <AlertTriangle className="w-10 h-10 text-[#E11D48] mx-auto mb-3" />
-        <h2 className="text-[18px] font-bold text-[#111827]">Invoice not found</h2>
-        <p className="text-[13px] text-[#6B7280] mt-1 mb-6">
-          The invoice you are trying to edit could not be loaded or may have been deleted.
-        </p>
-        <button
-          onClick={() => navigate('/invoices')}
-          className="px-6 py-2.5 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4]"
-        >
-          Return to Invoices
-        </button>
+      <div className="card max-w-lg mx-auto my-12">
+        <ErrorState title="This invoice couldn't be opened" error={existingError} onRetry={() => refetchExisting()} />
+        <div className="pb-8 flex justify-center">
+          <Link to="/invoices" className="btn-secondary">
+            Back to invoices
+          </Link>
+        </div>
       </div>
     )
   }
 
+  const locked = isCancelled || isSubmitting
+
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <Link
-              to="/invoices"
-              className="w-8 h-8 rounded-full border border-[#EEF0F4] bg-white hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280] hover:text-[#111827] transition-all"
-              title="Back to invoices"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <h1 className="text-[26px] font-bold text-[#111827] tracking-tight">
-              {isEditMode ? `Edit invoice` : `Create invoice`}
-            </h1>
+      <PageHeader
+        leading={
+          <Link to="/invoices" className="icon-btn rounded-full mt-1" aria-label="Back to invoices">
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          </Link>
+        }
+        title={
+          <span className="flex items-center gap-3 flex-wrap">
+            {isEditMode ? 'Edit invoice' : 'Create invoice'}
             {isEditMode && existingInvoice && (
-              <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-[#EAF1FF] text-[#2F66F6] border border-[#2F66F6]/20">
+              <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-[#EAF1FF] text-[#1E4DD8] border border-[#2F66F6]/20">
                 {existingInvoice.invoice_number}
               </span>
             )}
-          </div>
-          <p className="text-[12px] text-[#6B7280] mt-0.5 ml-11">
-            {isEditMode
-              ? `Modify products, quantities, prices, extra charges or customer details`
-              : `Generate a professional wholesale invoice`}
-          </p>
-        </div>
+          </span>
+        }
+        description={
+          isEditMode
+            ? 'Change products, quantities, prices, charges or customer details.'
+            : 'Choose a customer, add products and save. Totals update as you type.'
+        }
+        actions={
+          <>
+            {isEditMode && existingInvoice && (
+              <span className="text-[12px] text-[#4B5563]">
+                Status:{' '}
+                <strong className="font-semibold text-[#111827]">
+                  {STATUS_LABEL[existingInvoice.status] || existingInvoice.status}
+                </strong>
+              </span>
+            )}
+            {isDirty && !isCancelled && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FFF8EC] text-[#7C4A03] border border-[#FCD9A8]">
+                Unsaved changes
+              </span>
+            )}
+          </>
+        }
+      />
 
-        {isEditMode && existingInvoice && (
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] text-[#6B7280]">Status:</span>
-            <span
-              className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                existingInvoice.status === 'PAID'
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : existingInvoice.status === 'CANCELLED'
-                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                  : 'bg-blue-50 text-blue-700 border border-blue-200'
-              }`}
-            >
-              {existingInvoice.status}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Cancelled Warning Banner */}
       {isCancelled && (
-        <div className="bg-rose-50 border border-rose-200 rounded-[14px] p-4 flex items-center gap-3 text-rose-800">
-          <AlertTriangle className="w-5 h-5 flex-shrink-0 text-rose-600" />
-          <div className="text-[13px]">
-            <strong className="font-semibold">Notice:</strong> This invoice has been cancelled.
-            Changes cannot be saved to cancelled invoices.
-          </div>
+        <div role="status" className="rounded-[14px] border border-[#FBC4CF] bg-[#FFF1F3] p-4 flex items-center gap-3 text-[#9F1239]">
+          <AlertTriangle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+          <p className="text-[13px]">
+            <strong className="font-semibold">This invoice is cancelled.</strong> It can be viewed but not changed.
+          </p>
         </div>
       )}
 
-      {/* 2-Column Grid matching UI */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column (8 cols): Customer Info, Add Products, Added Products */}
-        <div className="lg:col-span-8 flex flex-col gap-5">
-          {/* Card 1: Customer Information */}
-          <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-xs interactive-card">
-            <div className="flex items-center justify-between mb-1">
-              <h2 className="text-[15px] font-bold text-[#111827]">Customer information</h2>
-              {isEditMode && (
-                <span className="text-[11px] text-[#2F66F6] font-medium flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Edit mode active
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-[#6B7280] mb-4">
-              Select or enter customer and shop details
+      <div className="sr-only" aria-live="polite">
+        {announcement}
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-8 flex flex-col gap-5">
+          {/* 1. Customer */}
+          <section aria-labelledby="customer-heading" className="card p-5 sm:p-6">
+            <h2 id="customer-heading" className="text-[15px] font-bold text-[#111827]">
+              <span className="text-[#2F66F6] mr-1.5">1</span>Customer
+            </h2>
+            <p className="text-[12px] text-[#6B7280] mt-0.5 mb-4">
+              Start typing to pick an existing customer, or enter a new shop name.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Shop Name */}
-              <div className="relative">
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Shop name
-                </label>
-                <input
-                  type="text"
-                  value={shopName}
-                  disabled={isCancelled}
-                  onChange={(e) => {
-                    setShopName(e.target.value)
-                    setSelectedCustomerId('')
-                  }}
-                  placeholder="Enter shop name"
-                  className="w-full h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all disabled:opacity-60"
-                />
-
-                {/* Autocomplete Dropdown if typing and matches exist */}
-                {shopName && !selectedCustomerId && !isCancelled && (
-                  <div className="absolute left-0 right-0 top-[66px] bg-white border border-[#EEF0F4] rounded-[12px] shadow-lg max-h-40 overflow-y-auto z-20 py-1">
-                    {customers
-                      .filter((c) => c.name.toLowerCase().includes(shopName.toLowerCase()))
-                      .slice(0, 5)
-                      .map((c) => (
-                        <div
-                          key={c.id}
-                          onClick={() => handleSelectCustomer(c)}
-                          className="px-3.5 py-2 text-[12px] hover:bg-[#F9FAFB] cursor-pointer flex justify-between items-center"
-                        >
-                          <span className="font-semibold text-[#111827]">{c.name}</span>
-                          <span className="text-[11px] text-[#6B7280]">{c.area}</span>
-                        </div>
-                      ))}
-                  </div>
+              <Combobox<Customer>
+                id={ids.shop}
+                label="Shop name *"
+                value={shopName}
+                onValueChange={(v) => {
+                  setShopName(v)
+                  setSelectedCustomerId('')
+                  if (errors.shopName) setErrors((e) => ({ ...e, shopName: undefined }))
+                }}
+                onSelect={handleSelectCustomer}
+                items={customers}
+                getKey={(c) => c.id}
+                getLabel={(c) => c.name}
+                renderOption={(c) => (
+                  <>
+                    <span className="font-semibold text-[#111827]">{c.name}</span>
+                    <span className="text-[11px] text-[#6B7280]">{c.area}</span>
+                  </>
                 )}
-              </div>
+                suppressList={Boolean(selectedCustomerId)}
+                noMatchText={(t) => (
+                  <>
+                    No match. <strong className="text-[#111827]">{t}</strong> will be added as a new customer.
+                  </>
+                )}
+                placeholder="e.g. Vinayaka Sanitary"
+                disabled={locked}
+                error={errors.shopName}
+                hint={selectedCustomerId ? 'Existing customer selected.' : undefined}
+              />
 
-              {/* Area / Location */}
               <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
+                <label htmlFor={ids.area} className="field-label">
                   Area / location
                 </label>
                 <input
+                  id={ids.area}
                   type="text"
                   value={area}
-                  disabled={isCancelled}
+                  disabled={locked}
                   onChange={(e) => setArea(e.target.value)}
-                  placeholder="Enter area or location"
-                  className="w-full h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all disabled:opacity-60"
+                  placeholder="e.g. Manchiryal"
+                  className="field-input"
                 />
               </div>
 
-              {/* Invoice Date (Optional override) */}
               <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
+                <label htmlFor={ids.date} className="field-label">
                   Invoice date
                 </label>
                 <input
+                  id={ids.date}
                   type="date"
                   value={invoiceDate}
-                  disabled={isCancelled}
+                  disabled={locked}
                   onChange={(e) => setInvoiceDate(e.target.value)}
-                  className="w-full h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all disabled:opacity-60"
+                  className="field-input"
                 />
               </div>
 
-              {/* Notes */}
               <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Notes / Reference
+                <label htmlFor={ids.notes} className="field-label">
+                  Notes / reference <span className="font-normal text-[#6B7280]">(optional)</span>
                 </label>
                 <input
+                  id={ids.notes}
                   type="text"
                   value={notes}
-                  disabled={isCancelled}
+                  disabled={locked}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional internal remarks or reference"
-                  className="w-full h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all disabled:opacity-60"
+                  placeholder="Internal remark or order reference"
+                  className="field-input"
                 />
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Card 2: Add Products */}
+          {/* 2. Add products */}
           {!isCancelled && (
-            <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-xs interactive-card">
-              <h2 className="text-[15px] font-bold text-[#111827]">
-                {isEditMode ? 'Add more products' : 'Add products'}
-              </h2>
-              <p className="text-[11px] text-[#6B7280] mt-0.5 mb-4">
-                Add or modify items and prices for this invoice
-              </p>
+            <section aria-labelledby="add-heading" className="card p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="add-heading" className="text-[15px] font-bold text-[#111827]">
+                    <span className="text-[#2F66F6] mr-1.5">2</span>Add products
+                  </h2>
+                  <p className="text-[12px] text-[#6B7280] mt-0.5 mb-4">
+                    Pick a product, set quantity and price, then press <kbd className="font-mono text-[11px]">Enter</kbd> or Add.
+                  </p>
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                {/* Product Name */}
-                <div className="md:col-span-5 relative">
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                    Product name
-                  </label>
-                  <input
-                    type="text"
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                <div className="sm:col-span-5">
+                  <Combobox<Product>
+                    id={ids.product}
+                    inputRef={productInputRef}
+                    label="Product"
                     value={productSearch}
-                    onChange={(e) => {
-                      setProductSearch(e.target.value)
+                    onValueChange={(v) => {
+                      setProductSearch(v)
                       setSelectedProduct(null)
+                      if (errors.product) setErrors((e) => ({ ...e, product: undefined }))
                     }}
-                    placeholder="Enter product name"
-                    className="w-full h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all"
+                    onSelect={handleSelectProduct}
+                    onKeyDown={addOnEnter}
+                    items={products}
+                    getKey={(p) => p.id}
+                    getLabel={(p) => p.name}
+                    renderOption={(p) => (
+                      <>
+                        <span className="min-w-0">
+                          <span className="block font-semibold text-[#111827] truncate">{p.name}</span>
+                          {p.sku && <span className="block text-[10.5px] text-[#6B7280]">{p.sku}</span>}
+                        </span>
+                        <span className="font-bold text-[#1E4DD8] font-mono whitespace-nowrap">
+                          {formatCurrency(p.selling_price)}
+                        </span>
+                      </>
+                    )}
+                    suppressList={Boolean(selectedProduct)}
+                    noMatchText={() => 'Not in the catalog. It will be added to this invoice as typed.'}
+                    placeholder="Search by product name"
+                    disabled={locked}
+                    error={errors.product}
                   />
-
-                  {/* Products dropdown suggestions */}
-                  {productSearch && !selectedProduct && (
-                    <div className="absolute left-0 right-0 top-[66px] bg-white border border-[#EEF0F4] rounded-[12px] shadow-lg max-h-48 overflow-y-auto z-20 py-1">
-                      {products
-                        .filter((p) => p.name.toLowerCase().includes(productSearch.toLowerCase()))
-                        .slice(0, 6)
-                        .map((p) => (
-                          <div
-                            key={p.id}
-                            onClick={() => handleSelectProduct(p)}
-                            className="px-3.5 py-2 text-[12px] hover:bg-[#F9FAFB] cursor-pointer flex justify-between items-center"
-                          >
-                            <div>
-                              <div className="font-semibold text-[#111827]">{p.name}</div>
-                              <div className="text-[10px] text-[#9CA3AF]">{p.sku}</div>
-                            </div>
-                            <span className="font-bold text-[#2F66F6]">₹{p.selling_price}</span>
-                          </div>
-                        ))}
-                    </div>
-                  )}
                 </div>
 
-                {/* Quantity */}
-                <div className="md:col-span-2">
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
+                <div className="sm:col-span-2">
+                  <label htmlFor={ids.qty} className="field-label">
                     Quantity
                   </label>
                   <input
+                    id={ids.qty}
                     type="number"
+                    inputMode="decimal"
                     min="0.01"
                     step="any"
                     value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
-                    placeholder="Qty"
-                    className="w-full h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all"
+                    disabled={locked}
+                    onChange={(e) => {
+                      setQuantity(e.target.value)
+                      if (errors.quantity) setErrors((er) => ({ ...er, quantity: undefined }))
+                    }}
+                    onKeyDown={addOnEnter}
+                    aria-invalid={errors.quantity ? true : undefined}
+                    aria-describedby={errors.quantity ? `${ids.qty}-err` : undefined}
+                    className="field-input"
                   />
+                  {errors.quantity && (
+                    <p id={`${ids.qty}-err`} className="field-error">
+                      {errors.quantity}
+                    </p>
+                  )}
                 </div>
 
-                {/* Unit Price */}
-                <div className="md:col-span-3">
-                  <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                    Unit price
+                <div className="sm:col-span-3">
+                  <label htmlFor={ids.price} className="field-label">
+                    Unit price (₹)
                   </label>
                   <input
+                    id={ids.price}
                     type="number"
+                    inputMode="decimal"
+                    min="0"
                     step="0.01"
                     value={unitPrice}
-                    onChange={(e) => setUnitPrice(e.target.value)}
-                    placeholder="₹ 0.00"
-                    className="w-full h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all"
+                    disabled={locked}
+                    onChange={(e) => {
+                      setUnitPrice(e.target.value)
+                      if (errors.price) setErrors((er) => ({ ...er, price: undefined }))
+                    }}
+                    onKeyDown={addOnEnter}
+                    placeholder={selectedProduct ? String(selectedProduct.selling_price) : '0.00'}
+                    aria-invalid={errors.price ? true : undefined}
+                    aria-describedby={errors.price ? `${ids.price}-err` : undefined}
+                    className="field-input"
                   />
+                  {errors.price && (
+                    <p id={`${ids.price}-err`} className="field-error">
+                      {errors.price}
+                    </p>
+                  )}
                 </div>
 
-                {/* Add Button */}
-                <div className="md:col-span-2">
-                  <button
-                    type="button"
-                    onClick={handleAddProduct}
-                    className="w-full h-[40px] bg-[#2F66F6] hover:bg-[#2554D4] active:bg-[#1B44B8] text-white font-semibold text-[13px] rounded-full flex items-center justify-center transition-all shadow-sm cursor-pointer"
-                  >
+                <div className="sm:col-span-2 sm:pt-[25px]">
+                  <button type="button" onClick={handleAddProduct} disabled={locked} className="btn-primary w-full">
+                    <Plus className="w-4 h-4" aria-hidden="true" />
                     Add
                   </button>
                 </div>
               </div>
-            </div>
+            </section>
           )}
 
-          {/* Card 3: Products Added */}
-          <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm flex flex-col justify-between min-h-[270px]">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <h2 className="text-[15px] font-bold text-[#111827]">
-                  Products in invoice ({items.length})
-                </h2>
-                <span className="text-[11px] text-[#6B7280]">
-                  You can edit quantities & rates inline below
+          {/* 3. Line items */}
+          <section aria-labelledby="items-heading" className="card p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+              <h2 id="items-heading" className="text-[15px] font-bold text-[#111827]">
+                <span className="text-[#2F66F6] mr-1.5">3</span>Products on this invoice{' '}
+                <span className="text-[#6B7280] font-semibold">({items.length})</span>
+              </h2>
+              {items.length > 0 && !isCancelled && (
+                <span className="text-[12px] text-[#6B7280]">Quantities and prices can be edited below.</span>
+              )}
+            </div>
+
+            {items.length === 0 ? (
+              <div
+                className={cn(
+                  'w-full py-8 rounded-[14px] border border-dashed flex flex-col items-center justify-center gap-1 text-center',
+                  errors.items ? 'border-[#E11D48] bg-[#FFF8F9]' : 'border-[#D1D5DB] bg-[#F9FAFB]'
+                )}
+              >
+                <Package className="w-6 h-6 text-[#6B7280]" aria-hidden="true" />
+                <span className="text-[13px] font-semibold text-[#111827]">No products added yet</span>
+                <span className={cn('text-[12px]', errors.items ? 'text-[#BE123C] font-medium' : 'text-[#6B7280]')} role={errors.items ? 'alert' : undefined}>
+                  {errors.items || 'Use “Add products” above to build the invoice.'}
                 </span>
               </div>
-              <p className="text-[11px] text-[#6B7280] mb-4">
-                Review items or modify quantities and rates directly
-              </p>
-
-              {items.length === 0 ? (
-                /* Empty state */
-                <div className="w-full h-[110px] rounded-[14px] bg-[#F9FAFB] border border-dashed border-[#D1D5DB] flex flex-col items-center justify-center gap-1">
-                  <Package className="w-6 h-6 text-[#9CA3AF]" />
-                  <span className="text-[13px] font-semibold text-[#111827]">
-                    No products added yet
-                  </span>
-                  <span className="text-[11px] text-[#6B7280]">
-                    Add products using the form above
-                  </span>
-                </div>
-              ) : (
-                /* Added Items Table with Inline Editing */
-                <div className="border border-[#EEF0F4] rounded-[12px] overflow-hidden mb-4">
-                  <div className="max-h-[380px] overflow-y-auto">
-                    <table className="w-full text-left text-[12px]">
-                      <thead className="bg-[#F7F8FA] text-[10px] font-bold text-[#9CA3AF] uppercase sticky top-0 z-10 shadow-xs">
+            ) : (
+              <div className="border border-[#EEF0F4] rounded-[12px] overflow-hidden">
+                <div className="max-h-[420px] overflow-auto">
+                  <table className="w-full text-left text-[12.5px] min-w-[560px]">
+                    <caption className="sr-only">Products on this invoice</caption>
+                    <thead className="table-head sticky top-0 z-10">
                       <tr>
-                        <th className="py-2.5 px-3">Product</th>
-                        <th className="py-2.5 px-2 text-center w-32">Qty</th>
-                        <th className="py-2.5 px-2 text-right w-28">Price (₹)</th>
-                        <th className="py-2.5 px-3 text-right w-28">Total (₹)</th>
-                        <th className="py-2.5 px-2 text-center w-12"></th>
+                        <th scope="col" className="py-2.5 px-3">Product</th>
+                        <th scope="col" className="py-2.5 px-2 text-center w-36">Qty</th>
+                        <th scope="col" className="py-2.5 px-2 text-right w-32">Price (₹)</th>
+                        <th scope="col" className="py-2.5 px-3 text-right w-32">Amount</th>
+                        <th scope="col" className="py-2.5 px-2 w-12">
+                          <span className="sr-only">Remove</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EEF0F4]">
-                      {items.map((it) => (
-                        <tr key={it.id} className="hover:bg-[#F9FAFB]/60 transition-colors">
-                          <td className="py-2.5 px-3 font-semibold text-[#111827]">
-                            {it.product_name}
-                            {it.sku && (
-                              <span className="block text-[10px] text-[#9CA3AF] font-normal">
-                                {it.sku}
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Editable Quantity */}
-                          <td className="py-2.5 px-2 text-center">
-                            <div className="inline-flex items-center gap-1 bg-[#F9FAFB] border border-[#EEF0F4] rounded-lg p-0.5">
-                              <button
-                                type="button"
-                                disabled={isCancelled || it.quantity <= 1}
-                                onClick={() => handleUpdateItemQty(it.id, -1)}
-                                className="w-6 h-6 rounded flex items-center justify-center text-[#6B7280] hover:bg-white hover:text-[#111827] disabled:opacity-40"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
+                      {items.map((it) => {
+                        const lineError = errors.lines?.[it.id]
+                        return (
+                          <tr key={it.id} className={cn('align-top', lineError ? 'bg-[#FFF8F9]' : 'hover:bg-[#FAFBFC]')}>
+                            <td className="py-2.5 px-3 font-semibold text-[#111827]">
+                              {it.product_name}
+                              {it.sku && <span className="block text-[10.5px] text-[#6B7280] font-normal">{it.sku}</span>}
+                              {lineError && (
+                                <span id={`line-err-${it.id}`} className="block field-error">
+                                  {lineError}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 px-2 text-center">
+                              <div className="inline-flex items-center gap-1 bg-[#F9FAFB] border border-[#E2E5EB] rounded-lg p-0.5">
+                                <button
+                                  type="button"
+                                  disabled={locked || (num(it.quantity) || 0) <= 1}
+                                  onClick={() => stepQty(it, -1)}
+                                  className="w-7 h-7 rounded flex items-center justify-center text-[#4B5563] hover:bg-white hover:text-[#111827] disabled:opacity-40"
+                                  aria-label={`Decrease quantity of ${it.product_name}`}
+                                >
+                                  <Minus className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                                <input
+                                  id={`qty-${it.id}`}
+                                  type="number"
+                                  inputMode="decimal"
+                                  min="0.01"
+                                  step="any"
+                                  disabled={locked}
+                                  value={it.quantity}
+                                  onChange={(e) => updateItem(it.id, { quantity: e.target.value })}
+                                  aria-label={`Quantity of ${it.product_name}`}
+                                  aria-invalid={lineError ? true : undefined}
+                                  aria-describedby={lineError ? `line-err-${it.id}` : undefined}
+                                  className="focus-ring-none w-14 text-center text-[12.5px] font-semibold text-[#111827] bg-transparent outline-none rounded focus:bg-white"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={locked}
+                                  onClick={() => stepQty(it, 1)}
+                                  className="w-7 h-7 rounded flex items-center justify-center text-[#4B5563] hover:bg-white hover:text-[#111827] disabled:opacity-40"
+                                  aria-label={`Increase quantity of ${it.product_name}`}
+                                >
+                                  <Plus className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </td>
+                            <td className="py-2 px-2 text-right">
                               <input
                                 type="number"
-                                min="0.01"
-                                step="any"
-                                disabled={isCancelled}
-                                value={it.quantity}
-                                onChange={(e) => handleUpdateItemQtyInput(it.id, e.target.value)}
-                                className="w-12 text-center text-[12px] font-semibold text-[#111827] bg-transparent outline-none"
+                                inputMode="decimal"
+                                min="0"
+                                step="0.01"
+                                disabled={locked}
+                                value={it.unit_price}
+                                onChange={(e) => updateItem(it.id, { unit_price: e.target.value })}
+                                aria-label={`Unit price of ${it.product_name}`}
+                                aria-invalid={lineError ? true : undefined}
+                                className="field-input h-8 w-28 text-right px-2 ml-auto"
                               />
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-bold text-[#111827] font-mono whitespace-nowrap">
+                              {formatCurrency(lineTotal(it))}
+                            </td>
+                            <td className="py-2 px-2 text-center">
                               <button
                                 type="button"
-                                disabled={isCancelled}
-                                onClick={() => handleUpdateItemQty(it.id, 1)}
-                                className="w-6 h-6 rounded flex items-center justify-center text-[#6B7280] hover:bg-white hover:text-[#111827] disabled:opacity-40"
+                                disabled={locked}
+                                onClick={() => removeItem(it)}
+                                className="icon-btn-danger"
+                                aria-label={`Remove ${it.product_name}`}
                               >
-                                <Plus className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
-                            </div>
-                          </td>
-
-                          {/* Editable Price */}
-                          <td className="py-2.5 px-2 text-right">
-                            <input
-                              type="number"
-                              step="0.01"
-                              disabled={isCancelled}
-                              value={it.unit_price}
-                              onChange={(e) => handleUpdateItemPriceInput(it.id, e.target.value)}
-                              className="w-24 text-right px-2 py-1 bg-[#F9FAFB] border border-[#EEF0F4] rounded-md text-[12px] font-medium text-[#111827] outline-none focus:border-[#2F66F6]"
-                            />
-                          </td>
-
-                          <td className="py-2.5 px-3 text-right font-bold text-[#111827] font-mono">
-                            {formatCurrency(it.line_total)}
-                          </td>
-                          <td className="py-2.5 px-2 text-center">
-                            <button
-                              type="button"
-                              disabled={isCancelled}
-                              onClick={() => handleRemoveItem(it.id)}
-                              className="text-[#E11D48] hover:text-rose-700 p-1.5 rounded-lg hover:bg-rose-50 transition-colors disabled:opacity-40"
-                              title="Remove item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
-                  </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Extra charges (optional) row */}
-            <div className="mt-4 pt-3 border-t border-[#EEF0F4]">
-              <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                Extra charges (optional)
-              </label>
+            {/* Extra charges */}
+            <fieldset className="mt-5 pt-4 border-t border-[#EEF0F4]" disabled={locked}>
+              <legend className="sr-only">Extra charges</legend>
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                <input
-                  type="text"
-                  disabled={isCancelled}
-                  value={extraChargesDesc}
-                  onChange={(e) => setExtraChargesDesc(e.target.value)}
-                  placeholder="e.g. Transport, delivery or packing charge"
-                  className="md:col-span-8 h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] disabled:opacity-60"
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  disabled={isCancelled}
-                  value={extraChargesAmount}
-                  onChange={(e) => setExtraChargesAmount(e.target.value)}
-                  placeholder="₹ 0.00"
-                  className="md:col-span-4 h-[39px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] disabled:opacity-60"
-                />
+                <div className="md:col-span-8">
+                  <label htmlFor={ids.extraDesc} className="field-label">
+                    Extra charges <span className="font-normal text-[#6B7280]">(optional)</span>
+                  </label>
+                  <input
+                    id={ids.extraDesc}
+                    type="text"
+                    value={extraChargesDesc}
+                    onChange={(e) => setExtraChargesDesc(e.target.value)}
+                    placeholder="e.g. Transport, delivery or packing"
+                    className="field-input"
+                  />
+                </div>
+                <div className="md:col-span-4">
+                  <label htmlFor={ids.extraAmount} className="field-label">
+                    Amount (₹)
+                  </label>
+                  <input
+                    id={ids.extraAmount}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={extraChargesAmount}
+                    onChange={(e) => {
+                      setExtraChargesAmount(e.target.value)
+                      if (errors.extraCharges) setErrors((er) => ({ ...er, extraCharges: undefined }))
+                    }}
+                    placeholder="0.00"
+                    aria-invalid={errors.extraCharges ? true : undefined}
+                    aria-describedby={errors.extraCharges ? `${ids.extraAmount}-err` : undefined}
+                    className="field-input"
+                  />
+                  {errors.extraCharges && (
+                    <p id={`${ids.extraAmount}-err`} className="field-error">
+                      {errors.extraCharges}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          </div>
+            </fieldset>
+          </section>
         </div>
 
-        {/* Right Column (4 cols): Summary Card */}
-        <div className="lg:col-span-4 lg:sticky lg:top-4 bg-white border border-[#EEF0F4] rounded-[16px] p-6 shadow-sm flex flex-col justify-between gap-6 transition-all">
+        {/* Summary */}
+        <aside aria-labelledby="summary-heading" className="xl:col-span-4 xl:sticky xl:top-0 card p-5 sm:p-6 flex flex-col gap-6">
           <div>
-            <h2 className="text-[15px] font-bold text-[#111827] mb-4">Invoice summary</h2>
+            <h2 id="summary-heading" className="text-[15px] font-bold text-[#111827] mb-4">
+              Invoice summary
+            </h2>
 
-            <div className="flex flex-col gap-2.5 text-[13px]">
+            <dl className="flex flex-col gap-2.5 text-[13px]">
               <div className="flex items-center justify-between">
-                <span className="text-[#6B7280]">Product subtotal</span>
-                <span className="font-semibold text-[#111827]">
-                  {formatCurrency(productSubtotal)}
-                </span>
+                <dt className="text-[#4B5563]">
+                  Products <span className="text-[#6B7280]">({items.length} lines · {totalQty.toLocaleString('en-IN')} qty)</span>
+                </dt>
+                <dd className="font-semibold text-[#111827] font-mono">{formatCurrency(productSubtotal)}</dd>
               </div>
-
               <div className="flex items-center justify-between">
-                <span className="text-[#6B7280]">Extra charges</span>
-                <span className="font-semibold text-[#111827]">
-                  {formatCurrency(extraCharges)}
-                </span>
+                <dt className="text-[#4B5563]">Extra charges</dt>
+                <dd className="font-semibold text-[#111827] font-mono">{formatCurrency(extraCharges)}</dd>
               </div>
-
-              <div className="border-t border-dashed border-[#EEF0F4] my-2 pt-2 flex items-center justify-between">
-                <span className="text-[13px] font-semibold text-[#111827]">Grand total</span>
-                <span className="text-[30px] font-bold text-[#2F66F6] tracking-tight font-mono">
+              <div className="flex items-center justify-between">
+                <dt className="text-[#4B5563]">
+                  GST <span className="text-[#6B7280]">(not applied)</span>
+                </dt>
+                <dd className="font-semibold text-[#111827] font-mono">{formatCurrency(0)}</dd>
+              </div>
+              <div className="border-t border-dashed border-[#E2E5EB] mt-2 pt-3 flex items-end justify-between gap-3">
+                <dt className="text-[13px] font-semibold text-[#111827]">Grand total</dt>
+                <dd className="text-[28px] font-bold text-[#1E4DD8] tracking-tight font-mono leading-none" aria-live="polite">
                   {formatCurrency(grandTotal)}
-                </span>
+                </dd>
               </div>
+            </dl>
+            <p className="text-[11.5px] text-[#6B7280] mt-2">Wholesale invoices are billed without GST.</p>
 
-              {isEditMode && existingInvoice && existingInvoice.amount_paid > 0 && (
-                <div className="mt-2 p-3 bg-[#F9FAFB] rounded-[10px] border border-[#EEF0F4] text-[12px] flex flex-col gap-1">
-                  <div className="flex justify-between text-[#6B7280]">
-                    <span>Amount already paid:</span>
-                    <span className="font-semibold text-emerald-600">
-                      {formatCurrency(existingInvoice.amount_paid)}
+            {isEditMode && existingInvoice && Number(existingInvoice.amount_paid) > 0 && (
+              <dl className="mt-4 p-3 bg-[#F9FAFB] rounded-[10px] border border-[#EEF0F4] text-[12.5px] flex flex-col gap-1">
+                <div className="flex justify-between text-[#4B5563]">
+                  <dt>Already paid</dt>
+                  <dd className="font-semibold text-[#15803D] font-mono">{formatCurrency(existingInvoice.amount_paid)}</dd>
+                </div>
+                <div className="flex justify-between font-bold text-[#111827]">
+                  <dt>Balance after changes</dt>
+                  <dd className="text-[#1E4DD8] font-mono">
+                    {formatCurrency(Math.max(0, grandTotal - Number(existingInvoice.amount_paid)))}
+                  </dd>
+                </div>
+              </dl>
+            )}
+
+            {/* Invoice type */}
+            <fieldset className="mt-6" disabled={locked}>
+              <legend className="text-[13px] font-bold text-[#111827] mb-2.5">Invoice type</legend>
+              <div className="flex flex-col gap-2.5">
+                {(
+                  [
+                    { value: 'CURRENT', title: 'Current bill only', desc: "Today's order only" },
+                    { value: 'ALL_BILLS', title: 'All bills (with history)', desc: "Previous orders plus today's, with a grand total" },
+                  ] as const
+                ).map((opt) => (
+                  <label
+                    key={opt.value}
+                    className={cn(
+                      'p-3.5 rounded-[12px] border flex items-start gap-3 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#2F66F6]',
+                      invoiceType === opt.value ? 'border-[#2F66F6] bg-[#EAF1FF]' : 'border-[#E2E5EB] bg-white hover:bg-[#F9FAFB]',
+                      locked && 'opacity-60 cursor-not-allowed'
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="invoice-type"
+                      value={opt.value}
+                      checked={invoiceType === opt.value}
+                      onChange={() => setInvoiceType(opt.value)}
+                      className="mt-0.5 w-4 h-4 accent-[#2F66F6]"
+                    />
+                    <span>
+                      <span className="block text-[13px] font-bold text-[#111827]">{opt.title}</span>
+                      <span className="block text-[11.5px] text-[#4B5563]">{opt.desc}</span>
                     </span>
-                  </div>
-                  <div className="flex justify-between font-bold text-[#111827]">
-                    <span>Revised balance due:</span>
-                    <span className="text-[#2F66F6]">
-                      {formatCurrency(Math.max(0, grandTotal - existingInvoice.amount_paid))}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Invoice Type Radio Cards */}
-            <div className="mt-6 flex flex-col gap-2.5">
-              <span className="text-[13px] font-bold text-[#111827]">Invoice type</span>
-
-              {/* Option 1: Current bill only */}
-              <div
-                onClick={() => !isCancelled && setInvoiceType('CURRENT')}
-                className={`p-3.5 rounded-[12px] border cursor-pointer flex items-center gap-3 transition-all ${
-                  invoiceType === 'CURRENT'
-                    ? 'border-[#2F66F6] bg-[#EAF1FF]'
-                    : 'border-[#EEF0F4] bg-white hover:bg-[#F9FAFB]'
-                } ${isCancelled ? 'opacity-60 cursor-not-allowed' : ''}`}
-              >
-                <div
-                  className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                    invoiceType === 'CURRENT' ? 'border-[#2F66F6]' : 'border-[#D1D5DB]'
-                  }`}
-                >
-                  {invoiceType === 'CURRENT' && (
-                    <div className="w-2 h-2 rounded-full bg-[#2F66F6]"></div>
-                  )}
-                </div>
-                <div>
-                  <div className="text-[13px] font-bold text-[#111827]">Current bill only</div>
-                  <div className="text-[11px] text-[#6B7280]">Today's order only</div>
-                </div>
+                  </label>
+                ))}
               </div>
-
-              {/* Option 2: All bills (with history) */}
-              <div
-                onClick={() => !isCancelled && setInvoiceType('ALL_BILLS')}
-                className={`p-3.5 rounded-[12px] border cursor-pointer flex items-center gap-3 transition-all ${
-                  invoiceType === 'ALL_BILLS'
-                    ? 'border-[#2F66F6] bg-[#EAF1FF]'
-                    : 'border-[#EEF0F4] bg-white hover:bg-[#F9FAFB]'
-                } ${isCancelled ? 'opacity-60 cursor-not-allowed' : ''}`}
-              >
-                <div
-                  className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
-                    invoiceType === 'ALL_BILLS' ? 'border-[#2F66F6]' : 'border-[#D1D5DB]'
-                  }`}
-                >
-                  {invoiceType === 'ALL_BILLS' && (
-                    <div className="w-2 h-2 rounded-full bg-[#2F66F6]"></div>
-                  )}
-                </div>
-                <div>
-                  <div className="text-[13px] font-bold text-[#111827]">All bills (with history)</div>
-                  <div className="text-[11px] text-[#6B7280]">
-                    Previous orders plus today's, with grand total
-                  </div>
-                </div>
-              </div>
-            </div>
+            </fieldset>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-col gap-2.5 pt-4">
+          <div className="flex flex-col gap-2.5">
             <button
               type="button"
-              disabled={isSubmitting || items.length === 0 || isCancelled}
+              disabled={isSubmitting || isCancelled}
+              aria-busy={isSubmitting}
               onClick={handleSubmitInvoice}
-              className="w-full h-[46px] rounded-full bg-[#2F66F6] hover:bg-[#2554D4] active:bg-[#1B44B8] text-white font-semibold text-[14px] flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 btn-press transition-all disabled:opacity-60 cursor-pointer"
+              className="btn-primary w-full h-[46px] text-[14px] shadow-md shadow-blue-500/20"
             >
-              {isEditMode ? (
-                <Edit2 className="w-4 h-4 text-white" />
+              {isSubmitting ? (
+                <Spinner className="w-4 h-4 border-white border-t-transparent" label="Saving" />
+              ) : isEditMode ? (
+                <Edit2 className="w-4 h-4" aria-hidden="true" />
               ) : (
-                <FileText className="w-4 h-4 text-white" />
+                <FileText className="w-4 h-4" aria-hidden="true" />
               )}
-              {isSubmitting
-                ? isEditMode
-                  ? 'Saving changes…'
-                  : 'Generating…'
-                : isEditMode
-                ? 'Save & update invoice'
-                : 'Generate invoice'}
+              {isSubmitting ? 'Saving…' : isEditMode ? 'Save changes' : 'Create invoice'}
             </button>
 
-            <button
-              type="button"
-              onClick={handleClearAll}
-              className="w-full h-[44px] rounded-full bg-white border border-[#FCA5A5] hover:bg-[#FDE7EA]/50 text-[#E11D48] font-semibold text-[13px] flex items-center justify-center transition-all cursor-pointer"
-            >
-              {isEditMode ? 'Discard changes & return' : 'Clear all'}
-            </button>
+            {isEditMode ? (
+              <button type="button" onClick={() => navigate('/invoices')} disabled={isSubmitting} className="btn-secondary w-full h-[44px]">
+                {isDirty ? 'Discard changes' : 'Back to invoices'}
+              </button>
+            ) : (
+              <button type="button" onClick={handleClearForm} disabled={isSubmitting || !isDirty} className="btn-danger w-full h-[44px]">
+                Clear form
+              </button>
+            )}
+
+            <p className="flex items-center justify-center gap-1.5 text-[11.5px] text-[#6B7280] pt-1">
+              <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                Save with <kbd className="font-mono">Ctrl</kbd>+<kbd className="font-mono">S</kbd>
+              </span>
+            </p>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   )

@@ -1,245 +1,233 @@
-import React, { useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, Lock, User as UserIcon } from 'lucide-react'
-import { GoogleLogin } from '@react-oauth/google'
-import { useAuth } from '@/hooks/useAuth'
-import { toast } from 'sonner'
+import { AlertCircle, Eye, EyeOff, Lock, Mail } from 'lucide-react'
+import { useAuth, LoginError } from '@/hooks/useAuth'
+import { GoogleSignIn } from '@/components/auth/GoogleSignIn'
+import { Spinner } from '@/components/ui/States'
+
+type Pending = 'local' | 'google' | null
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate()
-  const { loginLocal, loginWithGoogle, user, isGoogleConfigured, googleClientId } = useAuth()
+  const { loginLocal, loginWithGoogle, user, googleStatus, googleClientId } = useAuth()
 
-  const [username, setUsername] = useState('admin@srilaxmigayatritraders.com')
-  const [password, setPassword] = useState('admin123')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
-  const [isLoading, setIsLoading] = useState(false)
+  const [pending, setPending] = useState<Pending>(null)
+  const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({})
+  const ids = { email: useId(), password: useId(), error: useId() }
 
-  // Redirect if already logged in
-  React.useEffect(() => {
-    if (user) {
-      navigate('/dashboard')
-    }
+  // Redirect if already signed in
+  useEffect(() => {
+    if (user) navigate('/dashboard', { replace: true })
   }, [user, navigate])
 
   const handleLocalSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!username || !password) {
-      toast.error('Please enter both username and password.')
+    if (pending) return
+    const nextErrors: typeof fieldErrors = {}
+    if (!email.trim()) nextErrors.email = 'Enter your email address.'
+    if (!password) nextErrors.password = 'Enter your password.'
+    setFieldErrors(nextErrors)
+    setError('')
+    if (nextErrors.email || nextErrors.password) {
+      document.getElementById(nextErrors.email ? ids.email : ids.password)?.focus()
       return
     }
 
+    setPending('local')
     try {
-      setIsLoading(true)
-      await loginLocal(username, password, rememberMe)
-      navigate('/dashboard')
-    } catch {
-      // Error handled in useAuth
-    } finally {
-      setIsLoading(false)
+      await loginLocal(email.trim(), password, rememberMe)
+      navigate('/dashboard', { replace: true })
+    } catch (err) {
+      setError(err instanceof LoginError ? err.message : 'Sign-in failed. Please try again.')
+      setPending(null)
     }
   }
 
-  const handleGoogleSuccess = async (credentialResponse: any) => {
-    console.info('[Auth Diagnostics] Google credential received from popup at origin:', window.location.origin)
-    if (!credentialResponse?.credential) {
-      console.error('[Auth Diagnostics] Missing credential in Google response.')
-      toast.error('Google Sign-In failed: No credential returned from Google.')
-      return
-    }
-
+  const handleGoogleCredential = async (credential: string) => {
+    if (pending) return
+    setError('')
+    setPending('google')
     try {
-      setIsLoading(true)
-      await loginWithGoogle(credentialResponse.credential, rememberMe)
-      navigate('/dashboard')
-    } catch {
-      // Error handled in useAuth
-    } finally {
-      setIsLoading(false)
+      await loginWithGoogle(credential, rememberMe)
+      navigate('/dashboard', { replace: true })
+    } catch (err) {
+      setError(err instanceof LoginError ? err.message : 'Google sign-in failed. Please try again.')
+      setPending(null)
     }
-  }
-
-  const handleGoogleError = () => {
-    console.error('[Auth Diagnostics] Google Sign-In prompt or popup failed/cancelled at origin:', window.location.origin)
-    toast.error('Google Sign-In failed or popup was closed. Please try again.')
-  }
-
-  const handleUnconfiguredGoogleClick = () => {
-    console.info('[Auth Diagnostics] Google Sign-In button clicked at origin:', window.location.origin)
-    console.warn('[Auth Diagnostics] GOOGLE_CLIENT_ID is not configured in environment.')
-    toast.warning(
-      'Google Sign-In requires configuring GOOGLE_CLIENT_ID in %LOCALAPPDATA%\\BB_EXL\\.env or your environment.',
-      { duration: 6000 }
-    )
   }
 
   return (
-    <div className="min-h-screen bg-[#E9EBF0] p-5 flex items-center justify-center">
-      <div className="w-full max-w-[1400px] h-[860px] bg-white rounded-[28px] overflow-hidden shadow-2xl flex border border-[#EEF0F4] relative">
+    <div className="h-full overflow-y-auto bg-[#E9EBF0] p-0 sm:p-5 flex items-center justify-center">
+      <div className="w-full max-w-[1400px] min-h-full sm:min-h-0 lg:h-[min(860px,calc(100vh-40px))] bg-white sm:rounded-[28px] overflow-hidden shadow-2xl flex border border-[#EEF0F4] relative">
         {/* Left Column: Sign In Form */}
-        <div className="w-1/2 p-16 flex flex-col justify-between">
+        <main className="w-full lg:w-1/2 px-6 py-10 sm:p-12 lg:p-16 flex flex-col justify-between gap-10 overflow-y-auto">
           <div>
-            {/* Brand Logo Header */}
+            {/* Brand */}
             <div className="flex items-center gap-3">
               <img
                 src="/logo.png"
-                alt="BB_EXCEL"
+                alt=""
                 className="w-11 h-11 rounded-xl object-contain shadow-sm border border-slate-100 flex-shrink-0"
               />
               <div className="flex flex-col">
-                <span className="font-extrabold text-[17px] text-[#111827] tracking-tight leading-none">
-                  BB_EXCEL
-                </span>
+                <span className="font-extrabold text-[17px] text-[#111827] tracking-tight leading-none">BB_EXCEL</span>
                 <span className="text-[11px] font-medium text-[#6B7280] tracking-tight mt-1">
                   Sri Laxmi Gayatri Traders
                 </span>
               </div>
             </div>
 
-            {/* Title & Subtitle */}
-            <div className="mt-20">
-              <h1 className="text-[32px] font-bold text-[#111827] tracking-tight">Welcome back</h1>
-              <p className="text-[14px] text-[#6B7280] mt-1.5">
-                Sign in to open your business workspace.
-              </p>
+            <div className="mt-12 lg:mt-20">
+              <h1 className="text-[28px] sm:text-[32px] font-bold text-[#111827] tracking-tight">Welcome back</h1>
+              <p className="text-[14px] text-[#6B7280] mt-1.5">Sign in to open your business workspace.</p>
             </div>
 
-            {/* Form */}
-            <form onSubmit={handleLocalSubmit} className="mt-8 flex flex-col gap-5 max-w-[440px]">
-              {/* Username Input */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-[12px] font-semibold text-[#111827]">Username</label>
+            <form
+              onSubmit={handleLocalSubmit}
+              noValidate
+              aria-describedby={error ? ids.error : undefined}
+              className="mt-8 flex flex-col gap-5 max-w-[440px]"
+            >
+              {error && (
+                <div
+                  id={ids.error}
+                  role="alert"
+                  className="rounded-[12px] border border-[#FBC4CF] bg-[#FFF1F3] px-3.5 py-3 text-[13px] text-[#9F1239] flex gap-2.5"
+                >
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {/* Email */}
+              <div className="flex flex-col">
+                <label htmlFor={ids.email} className="field-label">
+                  Email
+                </label>
                 <div className="relative">
                   <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Enter your username"
-                    className="w-full h-[45px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all"
+                    id={ids.email}
+                    type="email"
+                    autoComplete="username"
+                    autoFocus
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value)
+                      if (fieldErrors.email) setFieldErrors((f) => ({ ...f, email: undefined }))
+                    }}
+                    aria-invalid={fieldErrors.email ? true : undefined}
+                    aria-describedby={fieldErrors.email ? `${ids.email}-err` : undefined}
+                    placeholder="you@example.com"
+                    className="field-input h-[46px] pr-10"
                   />
-                  <UserIcon className="w-4 h-4 text-[#9CA3AF] absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-[#8A919E] absolute right-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 </div>
+                {fieldErrors.email && (
+                  <p id={`${ids.email}-err`} className="field-error">
+                    {fieldErrors.email}
+                  </p>
+                )}
               </div>
 
-              {/* Password Input */}
-              <div className="flex flex-col gap-1.5">
+              {/* Password */}
+              <div className="flex flex-col">
                 <div className="flex justify-between items-center">
-                  <label className="text-[12px] font-semibold text-[#111827]">Password</label>
+                  <label htmlFor={ids.password} className="field-label">
+                    Password
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="text-[12px] font-semibold text-[#2F66F6] hover:underline inline-flex items-center gap-1"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-controls={ids.password}
+                    aria-pressed={showPassword}
+                    className="mb-1.5 text-[12px] font-semibold text-[#2F66F6] hover:underline inline-flex items-center gap-1 rounded"
                   >
-                    {showPassword ? (
-                      <>
-                        <EyeOff className="w-3.5 h-3.5" />
-                        <span>Hide</span>
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Show</span>
-                      </>
-                    )}
+                    {showPassword ? <EyeOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
+                    {showPassword ? 'Hide password' : 'Show password'}
                   </button>
                 </div>
                 <div className="relative">
                   <input
+                    id={ids.password}
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••"
-                    className="w-full h-[45px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] placeholder-[#9CA3AF] outline-none focus:border-[#2F66F6] focus:bg-white transition-all"
+                    onChange={(e) => {
+                      setPassword(e.target.value)
+                      if (fieldErrors.password) setFieldErrors((f) => ({ ...f, password: undefined }))
+                    }}
+                    aria-invalid={fieldErrors.password ? true : undefined}
+                    aria-describedby={fieldErrors.password ? `${ids.password}-err` : undefined}
+                    className="field-input h-[46px] pr-10"
                   />
-                  <Lock className="w-4 h-4 text-[#9CA3AF] absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-[#8A919E] absolute right-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 </div>
+                {fieldErrors.password && (
+                  <p id={`${ids.password}-err`} className="field-error">
+                    {fieldErrors.password}
+                  </p>
+                )}
               </div>
 
-              {/* Remember me & Forgot Password */}
-              <div className="flex items-center justify-between text-[13px] pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] pt-1">
                 <label className="flex items-center gap-2 text-[#111827] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-4 h-4 rounded border-gray-300 text-[#2F66F6] focus:ring-[#2F66F6] cursor-pointer"
+                    className="w-4 h-4 rounded border-gray-300 text-[#2F66F6] cursor-pointer"
                   />
                   <span>Keep me signed in</span>
                 </label>
-                <a href="#forgot" className="text-[#2F66F6] font-semibold hover:underline">
-                  Forgot password?
-                </a>
+                <span className="text-[12px] text-[#6B7280]">Forgot it? Ask your administrator to reset it.</span>
               </div>
 
-              {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isLoading}
-                className="mt-2 w-full h-[48px] bg-[#2F66F6] hover:bg-[#2554D4] active:bg-[#1B44B8] text-white font-semibold text-[15px] rounded-full transition-all shadow-[0_10px_25px_-5px_rgba(47,102,246,0.35)] flex items-center justify-center disabled:opacity-60 btn-press cursor-pointer"
+                disabled={pending !== null}
+                aria-busy={pending === 'local'}
+                className="btn-primary mt-1 w-full h-[48px] text-[15px] shadow-[0_10px_25px_-5px_rgba(47,102,246,0.35)]"
               >
-                {isLoading ? 'Signing in…' : 'Sign in'}
+                {pending === 'local' ? (
+                  <>
+                    <Spinner className="w-4 h-4 border-white border-t-transparent" label="Signing in" />
+                    <span aria-hidden="true">Signing in…</span>
+                  </>
+                ) : (
+                  'Sign in'
+                )}
               </button>
 
-              {/* Google Sign In Flow */}
-              <div className="flex flex-col gap-2 pt-1 items-center">
-                {isGoogleConfigured && googleClientId ? (
-                  <div className="w-full flex justify-center min-h-[44px]">
-                    <GoogleLogin
-                      onSuccess={handleGoogleSuccess}
-                      onError={handleGoogleError}
-                      useOneTap={false}
-                      theme="outline"
-                      size="large"
-                      shape="pill"
-                      width="380"
-                      text="signin_with"
-                    />
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleUnconfiguredGoogleClick}
-                    className="w-full h-[48px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] text-[#111827] font-semibold text-[14px] rounded-full transition-all flex items-center justify-center gap-3 shadow-xs btn-press cursor-pointer hover:border-[#9CA3AF]"
-                  >
-                    {/* Google 'G' SVG Logo */}
-                    <svg className="w-5 h-5" viewBox="0 0 24 24">
-                      <path
-                        fill="#4285F4"
-                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                      />
-                    </svg>
-                    <span>Log in with Google</span>
-                  </button>
-                )}
-                {/* Diagnostic origin label for clarity in packaged desktop mode */}
-                <div className="text-[11px] text-[#9CA3AF] text-center pt-0.5">
-                  Origin: <code className="font-mono text-[10px] text-[#6B7280]">{window.location.origin}</code>
-                </div>
+              <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]" aria-hidden="true">
+                <span className="h-px flex-1 bg-[#EEF0F4]" />
+                or
+                <span className="h-px flex-1 bg-[#EEF0F4]" />
               </div>
+
+              <GoogleSignIn
+                status={googleStatus}
+                clientId={googleClientId}
+                busy={pending === 'google'}
+                disabled={pending === 'local'}
+                onCredential={handleGoogleCredential}
+                onError={setError}
+                onStart={() => setError('')}
+              />
             </form>
           </div>
 
-          {/* Footer security note */}
-          <div className="text-[12px] text-[#6B7280]">
-            Your data stays securely on this local PostgreSQL system.
-          </div>
-        </div>
+          <p className="text-[12px] text-[#6B7280]">Your business records stay in your own BB_EXL database.</p>
+        </main>
 
         {/* Right Column: Hero Banner */}
         <div
-          className="w-1/2 m-5 rounded-[24px] p-12 text-white flex flex-col justify-between relative overflow-hidden"
+          className="hidden lg:flex w-1/2 m-5 rounded-[24px] p-12 text-white flex-col justify-between relative overflow-hidden"
+          aria-hidden="true"
           style={{ background: 'linear-gradient(135deg, #1B2559 0%, #2F66F6 100%)' }}
         >
           {/* Subtle background glow */}

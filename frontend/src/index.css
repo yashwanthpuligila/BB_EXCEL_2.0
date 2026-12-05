@@ -30,6 +30,117 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* ------------------------------------------------------------------ */
+/* Shared form & action styles (consistent hover / focus / disabled)    */
+/* ------------------------------------------------------------------ */
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 h-10 px-5 rounded-full text-[13px] font-semibold
+      transition-colors duration-150 select-none cursor-pointer
+      disabled:cursor-not-allowed disabled:opacity-55;
+  }
+  .btn-primary {
+    @apply btn bg-[#2F66F6] text-white shadow-sm hover:bg-[#2554D4] active:bg-[#1B44B8]
+      disabled:hover:bg-[#2F66F6];
+  }
+  .btn-secondary {
+    @apply btn bg-white text-[#111827] border border-[#E2E5EB] hover:bg-[#F5F7FA] hover:border-[#C9CED8]
+      disabled:hover:bg-white;
+  }
+  .btn-danger {
+    @apply btn bg-white text-[#BE123C] border border-[#FBC4CF] hover:bg-[#FFF1F3] disabled:hover:bg-white;
+  }
+  .btn-sm {
+    @apply h-8 px-3.5 text-[12px];
+  }
+  .icon-btn {
+    @apply inline-flex items-center justify-center w-8 h-8 rounded-[9px] border border-[#E2E5EB] bg-white text-[#4B5563]
+      transition-colors duration-150 cursor-pointer hover:bg-[#F5F7FA] hover:text-[#2F66F6] hover:border-[#2F66F6]/30
+      disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white disabled:hover:text-[#4B5563];
+  }
+  .icon-btn-danger {
+    @apply icon-btn text-[#BE123C] hover:text-[#9F1239] hover:bg-[#FFF1F3] hover:border-[#FBC4CF];
+  }
+  .field-label {
+    @apply block mb-1.5 text-[12px] font-semibold text-[#111827];
+  }
+  .field-input {
+    @apply w-full h-10 px-3.5 rounded-[10px] border border-[#E2E5EB] bg-[#F9FAFB] text-[13px] text-[#111827]
+      placeholder-[#8A919E] outline-none transition-colors duration-150
+      hover:border-[#C9CED8] focus:bg-white focus:border-[#2F66F6]
+      disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+  .field-input[aria-invalid='true'] {
+    @apply border-[#E11D48] bg-[#FFF8F9];
+  }
+  .field-hint {
+    @apply mt-1 text-[11px] text-[#6B7280];
+  }
+  .field-error {
+    @apply mt-1 text-[11.5px] font-medium text-[#BE123C];
+  }
+  .card {
+    @apply bg-white border border-[#EEF0F4] rounded-[16px] shadow-card;
+  }
+  .table-head {
+    @apply bg-[#F7F8FA] border-b border-[#EEF0F4] text-[11px] font-bold text-[#5B6472] uppercase tracking-wide;
+  }
+}
+
+/* Visible keyboard focus everywhere (mouse clicks are unaffected) */
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role='button']:focus-visible,
+[role='option']:focus-visible,
+[role='radio']:focus-visible,
+[tabindex]:focus-visible,
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline: 2px solid #2F66F6 !important;
+  outline-offset: 2px;
+}
+
+input:not([type='checkbox']):not([type='radio']):not(.focus-ring-none):focus-visible,
+textarea:not(.focus-ring-none):focus-visible {
+  box-shadow: 0 0 0 3px rgba(47, 102, 246, 0.2) !important;
+}
+
+button:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+/* Skip link for keyboard users */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background: #1B2559;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  transition: top 0.15s ease;
+}
+.skip-link:focus {
+  top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Monospace numerals and currency styling */
 .font-mono,
 .numeral {

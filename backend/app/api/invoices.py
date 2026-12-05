@@ -75,6 +75,13 @@ async def list_invoices(
     elif time_range == "this_month":
         first_of_month = today.replace(day=1)
         query = query.filter(Invoice.invoice_date >= first_of_month)
+    elif time_range == "last_month":
+        first_of_this_month = today.replace(day=1)
+        first_of_last_month = (first_of_this_month - timedelta(days=1)).replace(day=1)
+        query = query.filter(
+            Invoice.invoice_date >= first_of_last_month,
+            Invoice.invoice_date < first_of_this_month,
+        )
 
     # Sorting
     if sort_by == "date_asc":

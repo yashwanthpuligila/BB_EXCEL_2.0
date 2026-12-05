@@ -29,7 +29,21 @@ export const authApi = {
   inviteUser: (email: string, role: string) =>
     api.post('/auth/invite', { email, role }).then((res) => res.data),
   getAuthConfig: () =>
-    api.get<{ google_client_id: string }>('/auth/config').then((res) => res.data),
+    api
+      .get<{
+        google_client_id: string
+        google_enabled?: boolean
+        google_config_problem?: 'not_configured' | 'invalid_client_id' | null
+      }>('/auth/config')
+      .then((res) => res.data),
+}
+
+// System health (public)
+export const systemApi = {
+  health: () =>
+    api
+      .get<{ status: 'healthy' | 'degraded'; database: string; database_connected: boolean }>('/health')
+      .then((res) => res.data),
 }
 
 // Dashboard API
@@ -70,7 +84,18 @@ export const invoicesApi = {
     status_filter?: string
     time_range?: string
     sort_by?: string
-  }) => api.get<{ items: Invoice[]; total_count: number; total_filtered_revenue: number }>('/invoices', { params }).then((res) => res.data),
+    page?: number
+    page_size?: number
+  }) =>
+    api
+      .get<{
+        items: Invoice[]
+        total_count: number
+        total_filtered_revenue: number
+        page?: number
+        page_size?: number
+      }>('/invoices', { params })
+      .then((res) => res.data),
   get: (id: string) => api.get<Invoice>(`/invoices/${id}`).then((res) => res.data),
   create: (data: any) => api.post<Invoice>('/invoices', data).then((res) => res.data),
   update: (id: string, data: any) => api.put<Invoice>(`/invoices/${id}`, data).then((res) => res.data),

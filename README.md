@@ -186,7 +186,7 @@ User configuration is kept separate from executable code and stored under:
 ### Example Configuration:
 ```ini
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
-VERSION="1.0.0"
+VERSION="1.1.0"
 ENVIRONMENT="production"
 
 # Native PostgreSQL Connection
@@ -228,17 +228,20 @@ INITIAL_ADMIN_PASSWORD=<random value generated on first launch>
 
 ## 🔑 Google OAuth 2.0 Setup Guide
 
-Google OAuth is fully supported and verified:
-1. In Google Cloud Console, create an OAuth 2.0 Web Application client.
-2. Add Authorized JavaScript origins:
+Google Sign-In is optional; email and password sign-in always works.
+
+1. In Google Cloud Console, create an OAuth 2.0 **Web application** client.
+2. Add Authorized JavaScript origins for the address you open BB_EXL at:
    - `http://localhost:8000`
    - `http://127.0.0.1:8000`
-3. Add Authorized redirect URIs:
-   - `http://localhost:8000`
-   - `http://127.0.0.1:8000`
-4. Enter `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` into `%LOCALAPPDATA%\BB_EXL\.env`.
-5. The frontend loads the client ID dynamically via `GET /api/auth/config` without requiring asset recompilation.
-6. The backend verifies cryptographic token signatures with Google public keys (`google.oauth2.id_token.verify_oauth2_token`).
+3. Put the client ID in `%LOCALAPPDATA%\BB_EXL\.env` as `GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com`, then restart BB_EXL. The login page reads it from `GET /api/auth/config`, so the frontend never needs rebuilding (`VITE_GOOGLE_CLIENT_ID` is no longer used).
+4. Allow people in: add their email to `INITIAL_ADMIN_EMAIL` / `GOOGLE_ADMIN_EMAIL` (administrators), or invite them from **Settings → Users**. Invitations last 7 days; inviting again renews them.
+
+How it behaves:
+- If `GOOGLE_CLIENT_ID` is missing or not a valid Google client ID, the login page explains that Google Sign-In isn't set up instead of showing a broken button.
+- The server verifies every Google ID token (signature, expiry, issuer and that the audience equals `GOOGLE_CLIENT_ID`) and only accepts Google-verified email addresses.
+- A Google account is linked to an existing BB_EXL user by its verified email, then always matched by its stable Google account ID. An account already linked to a different Google identity is refused.
+- Clear messages are shown for a cancelled sign-in or blocked pop-up, an expired token (often a wrong PC clock), no internet connection to Google, and accounts that have not been invited.
 
 *(Note: For offline or local development without Google Cloud credentials, use the default administrator email and password login).*
 
@@ -266,7 +269,7 @@ The application distribution includes two executables:
 To compile the standalone Windows executable and create the distribution archive:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.0.0 -CreateInstaller
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.1.0 -CreateInstaller
 ```
 
 ### The automated build pipeline:
@@ -276,23 +279,23 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.0.
 4. Stages frontend assets, scripts, and documentation using an explicit allow-list.
 5. Verifies zero `.env` files, passwords, or dev caches are packaged.
 6. Runs CLI smoke tests (`--help`, `--status`).
-7. Creates `dist/BB_EXCEL.1.0.0.Windows.zip` with SHA-256 hash.
-8. Creates `dist/BB_EXCEL.Setup.1.0.0.exe`, a per-user Windows installer that adds Start menu and optional desktop shortcuts.
+7. Creates `dist/BB_EXCEL.1.1.0.Windows.zip` with SHA-256 hash.
+8. Creates `dist/BB_EXCEL.Setup.1.1.0.exe`, a per-user Windows installer that adds Start menu and optional desktop shortcuts.
 
 ### Publishing a GitHub Release
 
 Push a version tag to publish the installer, portable ZIP, and checksums automatically:
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 The GitHub Actions workflow builds the release on a clean Windows runner and uploads these assets to the matching GitHub Release:
 
-- `BB_EXCEL.Setup.1.0.0.exe` — recommended Windows installer.
-- `BB_EXCEL.1.0.0.Windows.zip` — portable package containing `BB_EXCEL.exe`.
-- `BB_EXCEL.1.0.0.SHA256SUMS.txt` — SHA-256 integrity checksums.
+- `BB_EXCEL.Setup.1.1.0.exe` — recommended Windows installer.
+- `BB_EXCEL.1.1.0.Windows.zip` — portable package containing `BB_EXCEL.exe`.
+- `BB_EXCEL.1.1.0.SHA256SUMS.txt` — SHA-256 integrity checksums.
 
 ---
 
