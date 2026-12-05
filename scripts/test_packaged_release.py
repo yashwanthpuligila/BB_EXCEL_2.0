@@ -12,6 +12,21 @@ from pathlib import Path
 
 BASE_URL = "http://localhost:8000/api"
 
+def read_admin_password() -> str:
+    """
+    The first-run admin password is random. Use BB_EXL_ADMIN_PASSWORD if set,
+    otherwise read INITIAL_ADMIN_PASSWORD from the release's %LOCALAPPDATA%\\BB_EXL\\.env.
+    """
+    import os
+    if os.environ.get("BB_EXL_ADMIN_PASSWORD"):
+        return os.environ["BB_EXL_ADMIN_PASSWORD"]
+    env_file = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "BB_EXL" / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            if line.startswith("INITIAL_ADMIN_PASSWORD="):
+                return line.split("=", 1)[1].strip().strip('"')
+    sys.exit(f"Admin password not found: set BB_EXL_ADMIN_PASSWORD or create {env_file}")
+
 def run_tests():
     print("=" * 70)
     print("  BB_EXL 2.0 — Packaged Executable Release Regression Test")
@@ -42,7 +57,7 @@ def run_tests():
     print("\n[3/10] Testing local administrator login (/api/auth/login)...")
     login_payload = {
         "username": "admin@srilaxmigayatritraders.com",
-        "password": "admin123",
+        "password": read_admin_password(),
         "remember_me": True
     }
     res = session.post(f"{BASE_URL}/auth/login", json=login_payload, timeout=5)

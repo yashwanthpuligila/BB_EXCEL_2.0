@@ -8,7 +8,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.invoice import Invoice, InvoiceItem, InvoiceType, InvoiceStatus
 from app.models.customer import Customer
 from app.models.product import Product
@@ -134,6 +134,13 @@ def execute_pending_action(action_id: str, user: User, db: Session) -> Dict[str,
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Unauthorized: You cannot confirm an action created by another user."
+            )
+
+        # Voice actions create or change records, so they need the same role as the REST routes.
+        if user.role not in (UserRole.ADMIN, UserRole.STAFF):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account has read-only access. Ask an administrator or staff member to make this change."
             )
 
         if action["status"] == "CONFIRMED":

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.core.config import settings
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, require_staff
 from app.models.user import User
 from app.schemas.voice import (
     VoiceCapabilitiesResponse,
@@ -128,7 +128,7 @@ async def handle_voice_turn(
 @router.post("/actions/{action_id}/confirm", response_model=ActionConfirmResponse)
 async def confirm_pending_action(
     action_id: str,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_staff)],
     db: Annotated[Session, Depends(get_db)]
 ):
     """

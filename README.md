@@ -88,9 +88,9 @@ graph TD
    - Verifies the native PostgreSQL server is answering on `127.0.0.1:5432`.
    - Starts the background FastAPI server on `127.0.0.1:8000`.
    - Opens the ERP directly in a dedicated Microsoft Edge app-mode window.
-3. Log in with the default administrator credentials:
+3. Log in with the administrator account created on first launch:
    - **Email:** `admin@srilaxmigayatritraders.com`
-   - **Password:** `admin123`
+   - **Password:** a random password generated on first launch and shown once in a dialog. It is also saved as `INITIAL_ADMIN_PASSWORD` in `%LOCALAPPDATA%\BB_EXL\.env`.
 4. **Closing the Application**: Simply close the application window. A clean dialog will ask whether you want to stop background services to free memory or keep them running for instant reopening next time.
 
 ---
@@ -211,7 +211,7 @@ GOOGLE_CLIENT_SECRET=
 
 # Administrator Account
 INITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com
-INITIAL_ADMIN_PASSWORD=admin123
+INITIAL_ADMIN_PASSWORD=<random value generated on first launch>
 ```
 
 ---
@@ -221,7 +221,7 @@ INITIAL_ADMIN_PASSWORD=admin123
 - **First Launch**: When the database is newly created, the application lifespan seeds:
   - Default business profile (Sri Laxmi Gayatri Traders, GSTIN `36ABCDE1234F1Z5`).
   - Default product categories and catalog items.
-  - Initial Administrator account (`admin@srilaxmigayatritraders.com` / `admin123`).
+  - Initial Administrator account (`admin@srilaxmigayatritraders.com`, with the random password from `INITIAL_ADMIN_PASSWORD` in `%LOCALAPPDATA%\BB_EXL\.env`).
 - **Subsequent Launches**: Existing records are detected and preserved. The database is never overwritten or reset.
 
 ---

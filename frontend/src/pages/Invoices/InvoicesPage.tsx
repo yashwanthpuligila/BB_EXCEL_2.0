@@ -68,7 +68,7 @@ export const InvoicesPage: React.FC = () => {
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] })
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success(data?.message || 'Invoice deleted successfully.')
+      toast.success(data?.message || 'Invoice removed.')
       setSelectedInvoiceIds((prev) => prev.filter((id) => id !== data?.id))
     },
     onError: (err: any) => {
@@ -82,7 +82,7 @@ export const InvoicesPage: React.FC = () => {
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] })
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success(data?.message || 'Selected invoices deleted successfully.')
+      toast.success(data?.message || 'Selected invoices removed.')
       setSelectedInvoiceIds([])
     },
     onError: (err: any) => {
@@ -417,12 +417,12 @@ export const InvoicesPage: React.FC = () => {
                         {/* 5. Delete Invoice */}
                         <button
                           onClick={() => {
-                            if (confirm(`Are you sure you want to delete invoice ${inv.invoice_number}?`)) {
+                            if (confirm(`Remove invoice ${inv.invoice_number}?\n\nUnpaid invoices are cancelled and kept on record (drafts are deleted). Invoices with recorded payments cannot be removed.`)) {
                               deleteMutation.mutate(inv.id)
                             }
                           }}
                           className="w-7 h-7 rounded-[8px] bg-[#FDE7EA] hover:bg-rose-200 text-[#E11D48] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                          title="Delete invoice"
+                          title="Cancel or delete invoice"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -457,7 +457,7 @@ export const InvoicesPage: React.FC = () => {
           </button>
           <button
             onClick={() => {
-              if (confirm(`Are you sure you want to delete all ${selectedInvoiceIds.length} selected invoice(s)?`)) {
+              if (confirm(`Remove ${selectedInvoiceIds.length} selected invoice(s)?\n\nUnpaid invoices are cancelled and kept on record (drafts are deleted). Invoices with recorded payments are skipped.`)) {
                 bulkDeleteMutation.mutate(selectedInvoiceIds)
               }
             }}

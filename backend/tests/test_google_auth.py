@@ -103,7 +103,8 @@ def test_google_login_yashwanth_admin_provisioning():
         "picture": "https://lh3.googleusercontent.com/yashwanth.jpg",
         "email_verified": True,
     }
-    with patch.object(settings, "GOOGLE_CLIENT_ID", "123456789-test.apps.googleusercontent.com"):
+    with patch.object(settings, "GOOGLE_CLIENT_ID", "123456789-test.apps.googleusercontent.com"), \
+         patch.object(settings, "GOOGLE_ADMIN_EMAIL", yashwanth_email):
         with patch("app.api.auth.verify_google_id_token", return_value=mock_payload):
             res = client.post("/api/auth/google", json={"id_token": "mock_valid_yashwanth_token", "remember_me": True})
             assert res.status_code == 200

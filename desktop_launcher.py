@@ -339,7 +339,7 @@ def ensure_env_file() -> Path:
         return env_file
 
     random_secret = secrets.token_hex(32)
-    random_admin_pw = "admin123"
+    random_admin_pw = secrets.token_urlsafe(12)
     sqlite_url = bb_exl_paths.get_sqlite_db_url()
 
     content = f"""# BB_EXL Local Desktop Configuration
@@ -374,6 +374,16 @@ INITIAL_ADMIN_NAME="Sri Laxmi Gayatri (Admin)"
         except Exception:
             pass
         log_success(f"Generated secure desktop configuration at: {env_file}")
+        log_info("Initial administrator: admin@srilaxmigayatritraders.com (password shown once at first run; also stored as INITIAL_ADMIN_PASSWORD in the .env file).")
+        show_message_box(
+            "BB_EXL — Administrator Account Created",
+            "BB_EXL has created a new configuration file. On a new installation, sign in with:\n\n"
+            "Email:     admin@srilaxmigayatritraders.com\n"
+            f"Password:  {random_admin_pw}\n\n"
+            "Write this password down now. You can also find it later as INITIAL_ADMIN_PASSWORD in:\n"
+            f"{env_file}",
+            0x40  # MB_ICONINFORMATION
+        )
     except Exception as e:
         log_error(f"Failed to initialize .env file: {e}")
 
@@ -572,6 +582,21 @@ def ensure_database_readiness() -> bool:
     """
     db_url = os.environ.get("DATABASE_URL", "").strip()
 
+    # Older installs had no DATABASE_URL but always used PostgreSQL via DB_* settings.
+    # Keep them on PostgreSQL instead of silently starting an empty SQLite database.
+    legacy_keys = ("DB_HOST", "DB_PASSWORD", "DB_NAME", "POSTGRES_HOST", "POSTGRES_PASSWORD", "POSTGRES_DB")
+    if not db_url and any(os.environ.get(k) for k in legacy_keys):
+        from urllib.parse import quote_plus
+        db_url = "postgresql://{}:{}@{}:{}/{}".format(
+            quote_plus(os.environ.get("DB_USER", "postgres")),
+            quote_plus(os.environ.get("DB_PASSWORD", "postgres")),
+            os.environ.get("DB_HOST", "127.0.0.1"),
+            os.environ.get("DB_PORT", "5432"),
+            os.environ.get("DB_NAME", "bb_exl"),
+        )
+        os.environ["DATABASE_URL"] = db_url
+        log_info("No DATABASE_URL set; using the PostgreSQL settings from the existing configuration.")
+
     # Default standalone desktop behavior: SQLite
     if not db_url or db_url.startswith("sqlite"):
         sqlite_path = bb_exl_paths.get_sqlite_db_path()
@@ -580,9 +605,16 @@ def ensure_database_readiness() -> bool:
         log_success(f"Standalone Desktop SQLite database active: {sqlite_path}")
         return True
 
-    # If DATABASE_URL is configured for PostgreSQL
+    # If DATABASE_URL is configured for PostgreSQL, probe the host/port it actually points at
     host = os.environ.get("DB_HOST", "127.0.0.1")
     port = int(os.environ.get("DB_PORT", "5432"))
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(db_url)
+        host = parsed.hostname or host
+        port = int(os.environ.get("DB_PORT") or parsed.port or port)
+    except Exception:
+        pass
 
     if check_postgres_reachable(host, port):
         log_success(f"PostgreSQL server reachable on {host}:{port}.")
@@ -596,13 +628,20 @@ def ensure_database_readiness() -> bool:
     if check_and_start_postgres_service():
         return True
 
-    # Fallback to standalone desktop SQLite
-    log_warn("Configured PostgreSQL server is not responding. Falling back to persistent desktop SQLite database.")
-    sqlite_path = bb_exl_paths.get_sqlite_db_path()
-    sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-    os.environ["DATABASE_URL"] = bb_exl_paths.get_sqlite_db_url()
-    log_success(f"Standalone Desktop SQLite database active: {sqlite_path}")
-    return True
+    # Do NOT fall back to SQLite here: the configured PostgreSQL database holds the
+    # business records, and silently switching to a separate (empty, demo-seeded)
+    # SQLite file would split invoices across two databases without the user noticing.
+    log_error(f"Configured PostgreSQL server is not responding on {host}:{port}. Startup aborted.")
+    show_message_box(
+        "BB_EXL — Database Not Available",
+        f"BB_EXL is configured to use PostgreSQL on {host}:{port}, but the server is not responding.\n\n"
+        "Your records are stored in that database, so BB_EXL will not start with a different one.\n\n"
+        "• Start the PostgreSQL service (Windows Services → postgresql-x64-16) and open BB_EXL again.\n"
+        f"• Or, to use the standalone desktop database instead, edit DATABASE_URL in:\n  {bb_exl_paths.resolve_active_env_file()}\n\n"
+        f"Logs: {bb_exl_paths.get_local_appdata_dir() / 'logs'}",
+        0x10  # MB_ICONERROR
+    )
+    return False
 
 def ensure_application_database() -> bool:
     """

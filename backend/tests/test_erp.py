@@ -1,3 +1,4 @@
+import uuid
 import pytest
 from decimal import Decimal
 from fastapi.testclient import TestClient
@@ -12,6 +13,8 @@ from app.models.payment import Payment
 from app.models.audit import InvoiceAuditLog
 
 def delete_test_invoice(inv_id):
+    # API responses give ids as strings; UUID columns need real UUIDs on SQLite.
+    inv_id = uuid.UUID(str(inv_id))
     db = SessionLocal()
     try:
         db.query(Payment).filter(Payment.invoice_id == inv_id).delete()

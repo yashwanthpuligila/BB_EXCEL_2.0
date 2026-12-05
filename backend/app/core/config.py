@@ -73,6 +73,8 @@ try:
 except ImportError:
     pass
 
+LEGACY_POSTGRES_ENV_KEYS = ("DB_HOST", "DB_PASSWORD", "DB_NAME", "POSTGRES_HOST", "POSTGRES_PASSWORD", "POSTGRES_DB")
+
 def build_db_url() -> str:
     """
     Construct database URL according to dual-database architecture:
@@ -91,8 +93,14 @@ def build_db_url() -> str:
             return re.sub(r'(@[a-zA-Z0-9\.\-]+):(\d+)(/)', rf'\g<1>:{port}\g<3>', env_url)
         return env_url
 
-    # Check if explicitly running in a PostgreSQL hosted web environment
-    if os.getenv("RENDER") or os.getenv("POSTGRES_HOST") or os.getenv("DB_ENGINE") == "postgres":
+    # PostgreSQL if running in a hosted environment, or if the config carries the
+    # PostgreSQL settings older BB_EXL installs used (those had no DATABASE_URL and
+    # always connected to PostgreSQL; switching them to SQLite would hide their data).
+    if (
+        os.getenv("RENDER")
+        or os.getenv("DB_ENGINE") == "postgres"
+        or any(os.getenv(k) for k in LEGACY_POSTGRES_ENV_KEYS)
+    ):
         host = os.getenv("DB_HOST", "127.0.0.1")
         port = os.getenv("DB_PORT", "5432")
         name = os.getenv("DB_NAME", "bb_exl")
