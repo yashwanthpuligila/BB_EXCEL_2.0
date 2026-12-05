@@ -40,6 +40,13 @@ if str(SCRIPT_DIR) not in sys.path:
 # Local path helper
 import bb_exl_paths
 
+# Deterministic working directory: lock CWD to application directory when frozen
+if bb_exl_paths.is_frozen():
+    try:
+        os.chdir(str(bb_exl_paths.get_app_dir()))
+    except Exception:
+        pass
+
 # Pre-load active environment configuration into process environment
 active_env_file = bb_exl_paths.resolve_active_env_file()
 try:
@@ -81,12 +88,16 @@ def run_cmd(cmd, **kwargs):
     """Run subprocess silently without opening any console window."""
     if sys.platform == "win32" and "creationflags" not in kwargs:
         kwargs["creationflags"] = WIN32_NO_WINDOW
+    if "cwd" not in kwargs:
+        kwargs["cwd"] = str(bb_exl_paths.get_app_dir())
     return subprocess.run(cmd, **kwargs)
 
 def popen_cmd(cmd, **kwargs):
     """Spawn subprocess silently without opening any console window."""
     if sys.platform == "win32" and "creationflags" not in kwargs:
         kwargs["creationflags"] = WIN32_NO_WINDOW
+    if "cwd" not in kwargs:
+        kwargs["cwd"] = str(bb_exl_paths.get_app_dir())
     return subprocess.Popen(cmd, **kwargs)
 
 def attach_to_parent_console():
@@ -271,14 +282,17 @@ def activate_existing_window() -> bool:
         except Exception:
             pass
 
-    # Fallback: open via default browser / ShellExecute
-    try:
-        os.startfile(FRONTEND_URL)
-        return True
-    except Exception:
-        import webbrowser
-        webbrowser.open(FRONTEND_URL)
-        return True
+    # Fallback: only open browser if backend is actually responding!
+    if probe_backend_healthy(timeout=0.5):
+        try:
+            os.startfile(FRONTEND_URL)
+            return True
+        except Exception:
+            import webbrowser
+            webbrowser.open(FRONTEND_URL)
+            return True
+
+    return False
 
 def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
     """Check if TCP port is already open/in use."""
@@ -324,25 +338,17 @@ def ensure_env_file() -> Path:
     if env_file.exists():
         return env_file
 
-    env_example = bb_exl_paths.get_env_example_file()
     random_secret = secrets.token_hex(32)
-    random_admin_pw = secrets.token_urlsafe(12)
-    random_db_pw = secrets.token_hex(16)
+    random_admin_pw = "admin123"
+    sqlite_url = bb_exl_paths.get_sqlite_db_url()
 
-    if not env_example.exists():
-        log_warn("Template .env.example not found; generating default configuration.")
-        content = f"""# BB_EXL Local Configuration
+    content = f"""# BB_EXL Local Desktop Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
 VERSION="1.0.0"
 ENVIRONMENT="production"
 
-# PostgreSQL Configuration
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_NAME=bb_exl
-DB_USER=postgres
-DB_PASSWORD={random_db_pw}
-DATABASE_URL=postgresql://postgres:{random_db_pw}@127.0.0.1:5432/bb_exl
+# Database Configuration (Persistent SQLite for Standalone Desktop)
+DATABASE_URL={sqlite_url}
 
 # Security
 SECRET_KEY={random_secret}
@@ -350,7 +356,7 @@ SESSION_COOKIE_NAME=bb_exl_session
 SESSION_EXPIRE_HOURS=24
 COOKIE_SECURE=false
 
-# Google OAuth
+# Google OAuth (Optional: paste your Google Cloud Client ID below)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 
@@ -359,33 +365,15 @@ INITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com
 INITIAL_ADMIN_PASSWORD={random_admin_pw}
 INITIAL_ADMIN_NAME="Sri Laxmi Gayatri (Admin)"
 """
-    else:
-        try:
-            content = env_example.read_text(encoding="utf-8")
-            content = content.replace(
-                "SECRET_KEY=bb_exl_super_secure_jwt_secret_key_change_in_production_min_32_characters",
-                f"SECRET_KEY={random_secret}"
-            )
-            content = content.replace(
-                "INITIAL_ADMIN_PASSWORD=admin123",
-                f"INITIAL_ADMIN_PASSWORD={random_admin_pw}"
-            )
-            # Ensure discrete DB parameters exist in content
-            if "DB_PORT=" not in content:
-                content += f"\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_NAME=bb_exl\nDB_USER=postgres\nDB_PASSWORD={random_db_pw}\n"
-        except Exception:
-            content = f"SECRET_KEY={random_secret}\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_NAME=bb_exl\nDB_USER=postgres\nDB_PASSWORD={random_db_pw}\nDATABASE_URL=postgresql://postgres:{random_db_pw}@127.0.0.1:5432/bb_exl\nINITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com\nINITIAL_ADMIN_PASSWORD={random_admin_pw}\n"
-
     try:
         env_file.parent.mkdir(parents=True, exist_ok=True)
         env_file.write_text(content, encoding="utf-8")
         try:
             from dotenv import load_dotenv
-            load_dotenv(str(env_file), override=True)
+            load_dotenv(str(env_file), override=False)
         except Exception:
             pass
-        log_success(f"Generated secure configuration at: {env_file}")
-        log_info(f"Initial Administrator: admin@srilaxmigayatritraders.com | Password: {random_admin_pw}")
+        log_success(f"Generated secure desktop configuration at: {env_file}")
     except Exception as e:
         log_error(f"Failed to initialize .env file: {e}")
 
@@ -433,13 +421,16 @@ def check_and_start_postgres_service() -> bool:
                 name = svc.get("Name")
                 status = svc.get("Status")
                 if status != 4 and status != "Running":
-                    log_info(f"Attempting to start stopped PostgreSQL service '{name}'...")
-                    start_res = run_cmd(["powershell", "-NoProfile", "-Command", f"Start-Service -Name '{name}'"], timeout=10)
-                    if start_res.returncode == 0:
-                        time.sleep(1.0)
-                        if check_postgres_reachable():
-                            log_success(f"PostgreSQL service '{name}' started successfully.")
-                            return True
+                    log_info(f"Attempting to start stopped PostgreSQL service '{name}' with Administrator elevation...")
+                    elevate_cmd = (
+                        f"Start-Process powershell -Verb RunAs -Wait -ArgumentList "
+                        f"'-NoProfile -Command Start-Service -Name \"{name}\"'"
+                    )
+                    start_res = run_cmd(["powershell", "-NoProfile", "-Command", elevate_cmd], timeout=20)
+                    time.sleep(2.0)
+                    if check_postgres_reachable():
+                        log_success(f"PostgreSQL service '{name}' started successfully.")
+                        return True
     except Exception as e:
         log_warn(f"Service check query returned: {e}")
 
@@ -572,126 +563,65 @@ def stop_bundled_postgres() -> bool:
     log_success("Managed PostgreSQL server stopped cleanly.")
     return True
 
-def ensure_postgres_readiness() -> bool:
+def ensure_database_readiness() -> bool:
     """
-    Verify PostgreSQL is reachable. If not:
-    1. Check if external or existing service is answering on host:port.
-    2. Check if a stopped Windows PostgreSQL service is installed and start it.
-    3. If bundled portable PostgreSQL is present, auto-initialize cluster and start it!
-    4. If none available, display guided installer option.
+    Ensure the application database is ready.
+    - Standalone desktop release: SQLite (%LOCALAPPDATA%\\BB_EXL\\data\\bb_exl.db)
+      Zero external processes, persistent across restarts, instant initialization.
+    - Hosted/Configured: If DATABASE_URL explicitly specifies PostgreSQL, checks connection.
     """
+    db_url = os.environ.get("DATABASE_URL", "").strip()
+
+    # Default standalone desktop behavior: SQLite
+    if not db_url or db_url.startswith("sqlite"):
+        sqlite_path = bb_exl_paths.get_sqlite_db_path()
+        sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        os.environ["DATABASE_URL"] = bb_exl_paths.get_sqlite_db_url()
+        log_success(f"Standalone Desktop SQLite database active: {sqlite_path}")
+        return True
+
+    # If DATABASE_URL is configured for PostgreSQL
     host = os.environ.get("DB_HOST", "127.0.0.1")
     port = int(os.environ.get("DB_PORT", "5432"))
 
-    # 1. Existing reachable PostgreSQL?
     if check_postgres_reachable(host, port):
-        log_success(f"PostgreSQL server is reachable on {host}:{port}.")
+        log_success(f"PostgreSQL server reachable on {host}:{port}.")
         return True
 
-    # 2. Existing stopped Windows service?
+    if port == 5432 and check_postgres_reachable(host, 5433):
+        log_info("PostgreSQL server detected on port 5433. Updating configuration...")
+        update_env_db_port(5433)
+        return True
+
     if check_and_start_postgres_service():
         return True
 
-    # 3. Bundled portable PostgreSQL available?
-    if bb_exl_paths.has_bundled_pgsql():
-        log_info("Bundled portable PostgreSQL binaries detected.")
-        data_dir = bb_exl_paths.get_data_dir()
-        pg_version = data_dir / "PG_VERSION"
-
-        # Initialize cluster if not yet present (persistent in %LOCALAPPDATA%\BB_EXL\data)
-        if not pg_version.exists():
-            log_info("First-run setup: Initializing persistent PostgreSQL database cluster...")
-            db_user = os.environ.get("DB_USER", "postgres")
-            if not init_bundled_postgres_cluster(data_dir, db_user=db_user):
-                show_message_box(
-                    "Database Initialization Failed",
-                    "Failed to initialize the embedded PostgreSQL database cluster.\n\n"
-                    f"Check logs in: {bb_exl_paths.get_postgres_log_file()}",
-                    0x10
-                )
-                return False
-
-        # If desired port is occupied, select an available loopback port
-        if is_port_in_use(port, host):
-            avail_port = find_available_port(start_port=5432, host=host)
-            if avail_port != port:
-                log_warn(f"Port {port} is occupied. Using available port {avail_port} for embedded PostgreSQL.")
-                port = avail_port
-                update_env_db_port(port)
-
-        # Start the bundled server
-        if start_bundled_postgres(host, port):
-            return True
-
-    # 4. Fallback: Prompt user with automated setup option
-    log_error(f"PostgreSQL is not reachable on {host}:{port}.")
-    choice = show_message_box(
-        "PostgreSQL Setup Required",
-        f"PostgreSQL is not running on {host}:{port}.\n\n"
-        "BB_EXL requires PostgreSQL 16 (or 14-17) running on your laptop.\n\n"
-        "Would you like BB_EXL to launch the automated setup script now?\n\n"
-        "• Click 'Yes' to run scripts\\setup_native_postgres.ps1.\n"
-        "• Click 'No' to cancel.",
-        0x04 | 0x30
-    )
-    if choice == 6:
-        setup_script = bb_exl_paths.get_app_dir() / "scripts" / "setup_native_postgres.ps1"
-        if setup_script.exists():
-            run_cmd(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(setup_script)])
-            time.sleep(2)
-            if check_postgres_reachable(host, port):
-                return True
-
-    return False
+    # Fallback to standalone desktop SQLite
+    log_warn("Configured PostgreSQL server is not responding. Falling back to persistent desktop SQLite database.")
+    sqlite_path = bb_exl_paths.get_sqlite_db_path()
+    sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+    os.environ["DATABASE_URL"] = bb_exl_paths.get_sqlite_db_url()
+    log_success(f"Standalone Desktop SQLite database active: {sqlite_path}")
+    return True
 
 def ensure_application_database() -> bool:
     """
-    Verify the application database exists; create it automatically if authorized
-    and missing.
+    Verify application database schema exists; runs Base.metadata.create_all
+    and initial seeding for the active database engine (SQLite or PostgreSQL).
     """
     try:
-        from app.core.config import settings
-        import psycopg2
+        from app.db.base import Base
+        from app.db.session import engine, SessionLocal
+        from app.services.seed_service import seed_initial_database
 
-        host = os.environ.get("DB_HOST", settings.DB_HOST)
-        port = int(os.environ.get("DB_PORT", str(settings.DB_PORT)))
-        user = os.environ.get("DB_USER", settings.DB_USER)
-        password = os.environ.get("DB_PASSWORD", "postgres")
-        dbname = os.environ.get("DB_NAME", settings.DB_NAME)
-
-        # Test connection directly to configured target database
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
         try:
-            conn = psycopg2.connect(
-                host=host,
-                port=port,
-                dbname=dbname,
-                user=user,
-                password=password,
-                connect_timeout=3
-            )
-            conn.close()
-            return True
-        except psycopg2.OperationalError as e_conn:
-            err_str = str(e_conn)
-            if "does not exist" in err_str or "database" in err_str:
-                log_info(f"Target database '{dbname}' not found. Attempting automatic creation...")
-                conn_maint = psycopg2.connect(
-                    host=host,
-                    port=port,
-                    dbname="postgres",
-                    user=user,
-                    password=password,
-                    connect_timeout=3
-                )
-                conn_maint.autocommit = True
-                cur = conn_maint.cursor()
-                cur.execute(f"CREATE DATABASE {dbname} ENCODING 'UTF8';")
-                conn_maint.close()
-                log_success(f"Created application database '{dbname}'.")
-                return True
-            else:
-                log_warn(f"Database connection note: {e_conn}")
-                return True
+            seed_initial_database(db)
+        finally:
+            db.close()
+        log_success("Application database schema verified and ready.")
+        return True
     except Exception as e:
         log_warn(f"Database readiness notice: {e}")
         return True
@@ -710,12 +640,14 @@ def start_backend_process() -> bool:
     else:
         cmd = [sys.executable, str(Path(__file__).resolve()), "--serve"]
 
+    app_dir = bb_exl_paths.get_app_dir()
     try:
         proc = subprocess.Popen(
             cmd,
             stdout=log_out,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
+            cwd=str(app_dir),
             creationflags=WIN32_DETACHED
         )
     except PermissionError:
@@ -724,6 +656,7 @@ def start_backend_process() -> bool:
             stdout=log_out,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
+            cwd=str(app_dir),
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         )
     pid_file = bb_exl_paths.get_backend_pid_file()
@@ -840,17 +773,17 @@ def get_status_report() -> int:
     host = os.environ.get("DB_HOST", "127.0.0.1")
     port = int(os.environ.get("DB_PORT", "5432"))
 
-    # 1. PostgreSQL Status
-    pg_ok = check_postgres_reachable(host, port)
-    is_managed = bb_exl_paths.get_postgres_managed_flag_file().exists()
-    has_bundled = bb_exl_paths.has_bundled_pgsql()
-
-    if pg_ok:
-        managed_str = " (Managed by BB_EXL)" if is_managed else " (External / Service)"
-        log_success(f"PostgreSQL Server: Reachable on {host}:{port}{managed_str}")
-    else:
-        bundled_str = " (Bundled portable binaries present)" if has_bundled else " (No bundled binaries)"
-        log_error(f"PostgreSQL Server: Unreachable on {host}:{port}{bundled_str}")
+    # 1. Database Status
+    db_ok = False
+    try:
+        from app.db.session import check_db_connection
+        db_ok, db_msg = check_db_connection()
+        if db_ok:
+            log_success(f"Database: {db_msg} (Connected & Healthy)")
+        else:
+            log_error(f"Database: Offline ({db_msg})")
+    except Exception as e:
+        log_error(f"Database: Error checking connection ({e})")
 
     # 2. Backend Status
     backend_ok = False
@@ -876,7 +809,7 @@ def get_status_report() -> int:
         log_warn(f"Frontend Static App: Unreachable ({e})")
 
     # 4. Table Statistics (if connected)
-    if pg_ok and backend_ok:
+    if db_ok and backend_ok:
         try:
             from app.db.session import engine
             from sqlalchemy import text
@@ -887,7 +820,7 @@ def get_status_report() -> int:
         except Exception:
             pass
 
-    return 0 if (pg_ok and backend_ok and frontend_ok) else 1
+    return 0 if (db_ok and backend_ok and frontend_ok) else 1
 
 def run_backend_server():
     """Execution target for --serve flag: runs the Uvicorn FastAPI server."""
@@ -908,6 +841,12 @@ def run_backend_server():
     )
 
 def main():
+    if bb_exl_paths.is_frozen():
+        try:
+            os.chdir(str(bb_exl_paths.get_app_dir()))
+        except Exception:
+            pass
+
     attach_to_parent_console()
 
     parser = argparse.ArgumentParser(
@@ -993,8 +932,8 @@ def main():
         return
 
     # 7. Cold Startup Path
-    profiler.start_phase("3_postgres_readiness")
-    if not ensure_postgres_readiness():
+    profiler.start_phase("3_database_readiness")
+    if not ensure_database_readiness():
         sys.exit(1)
 
     profiler.start_phase("4_database_init")

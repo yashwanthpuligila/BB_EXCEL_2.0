@@ -92,14 +92,15 @@ Write-Host "[OK] Dedicated build virtual environment ready at: $VenvDir" -Foregr
 # ------------------------------------------------------------------------------
 # 4. Install Pinned Dependencies into .venv-build
 # ------------------------------------------------------------------------------
-Write-Host "[INFO] Installing and verifying build dependencies..." -ForegroundColor Cyan
-& $VenvPython -m pip install --upgrade pip --quiet
-& $VenvPython -m pip install -r (Join-Path $ProjectRoot "requirements-launcher.txt") --quiet
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "[FAIL] Failed to install dependencies."
-    exit 1
+if (-not (Test-Path $VenvPyInstaller)) {
+    Write-Host "[INFO] Installing build dependencies into .venv-build..." -ForegroundColor Cyan
+    & $VenvPython -m pip install -r (Join-Path $ProjectRoot "requirements-launcher.txt")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "[FAIL] Failed to install dependencies."
+        exit 1
+    }
 }
-Write-Host "[OK] Build dependencies installed and verified." -ForegroundColor Green
+Write-Host "[OK] Build dependencies verified and ready." -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
 # 5. Build React Frontend Assets
@@ -179,6 +180,19 @@ if (-not (Test-Path $TargetExe)) {
 }
 Write-Host "[OK] Executables generated at: $TargetExe" -ForegroundColor Green
 
+# 8.1 Verify the onedir runtime. The bootloader loads _internal\python311.dll
+# from beside the exe before any Python code runs, so these must ship together.
+$pyDllName = & $VenvPython -c "import sys; print(f'python{sys.version_info.major}{sys.version_info.minor}.dll')"
+$requiredRuntime = @($pyDllName, "python3.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll", "ucrtbase.dll", "base_library.zip")
+$internalDir = Join-Path $TargetReleaseDir "_internal"
+foreach ($rt in $requiredRuntime) {
+    if (-not (Test-Path (Join-Path $internalDir $rt))) {
+        Write-Error "[FAIL] Required runtime file missing from release: _internal\$rt"
+        exit 1
+    }
+}
+Write-Host "[OK] Python runtime verified: _internal\$pyDllName and VC++ runtime DLLs present." -ForegroundColor Green
+
 # ------------------------------------------------------------------------------
 # 9. Stage Required Application Support Files
 # ------------------------------------------------------------------------------
@@ -195,6 +209,16 @@ Copy-Item (Join-Path $ProjectRoot "launch.bat") -Destination $TargetReleaseDir -
 Copy-Item (Join-Path $ProjectRoot "launch.ps1") -Destination $TargetReleaseDir -Force
 Copy-Item (Join-Path $ProjectRoot "create_desktop_shortcut.ps1") -Destination $TargetReleaseDir -Force
 Copy-Item (Join-Path $ProjectRoot "README.md") -Destination $TargetReleaseDir -Force
+Set-Content -Path (Join-Path $TargetReleaseDir "HOW_TO_RUN.txt") -Encoding ascii -Value @(
+    "BB Excel - How to run",
+    "",
+    "1. Extract the ENTIRE BB_EXCEL folder from the ZIP (right-click > Extract All).",
+    "   Do not run BB_EXCEL.exe from inside the ZIP window.",
+    "2. Keep BB_EXCEL.exe next to the _internal folder. Do not copy or move the exe on its own;",
+    "   it needs _internal\python311.dll and will fail with 'Failed to load Python DLL' without it.",
+    "3. For a Desktop/Start menu entry, use a shortcut (create_desktop_shortcut.ps1) or the",
+    "   BB_EXCEL.Setup installer instead of copying the exe."
+)
 if (Test-Path (Join-Path $ProjectRoot "app.ico")) {
     Copy-Item (Join-Path $ProjectRoot "app.ico") -Destination $TargetReleaseDir -Force
 }
@@ -214,47 +238,8 @@ $releaseDocs = Join-Path $TargetReleaseDir "docs"
 New-Item -ItemType Directory -Path $releaseDocs -Force | Out-Null
 Copy-Item (Join-Path $ProjectRoot "docs\NATIVE_WINDOWS_AUDIT.md") -Destination $releaseDocs -Force
 
-# 9.5 Stage portable self-contained PostgreSQL binaries
-$releasePgsql = Join-Path $TargetReleaseDir "pgsql"
-$releasePgBin = Join-Path $releasePgsql "bin"
-$releasePgShare = Join-Path $releasePgsql "share"
-$releasePgLib = Join-Path $releasePgsql "lib"
-
-$pgSources = @(
-    "C:\Program Files\PostgreSQL\16",
-    "C:\Program Files\PostgreSQL\17",
-    "C:\Program Files\PostgreSQL\15",
-    "C:\Program Files\PostgreSQL\14"
-)
-$pgSourceDir = $null
-foreach ($cand in $pgSources) {
-    if (Test-Path (Join-Path $cand "bin\postgres.exe")) {
-        $pgSourceDir = $cand
-        break
-    }
-}
-
-if ($pgSourceDir) {
-    Write-Host "[INFO] Staging portable PostgreSQL 16 binaries from $pgSourceDir..." -ForegroundColor Cyan
-    New-Item -ItemType Directory -Path $releasePgBin -Force | Out-Null
-
-    $neededExes = @("postgres.exe", "initdb.exe", "pg_ctl.exe", "psql.exe", "createdb.exe", "dropdb.exe", "pg_dump.exe", "pg_restore.exe")
-    Get-ChildItem (Join-Path $pgSourceDir "bin") -File | Where-Object {
-        $_.Extension -eq ".dll" -or $neededExes -contains $_.Name
-    } | ForEach-Object {
-        Copy-Item $_.FullName -Destination $releasePgBin -Force
-    }
-
-    Copy-Item (Join-Path $pgSourceDir "share") -Destination $releasePgShare -Recurse -Force
-    Copy-Item (Join-Path $pgSourceDir "lib") -Destination $releasePgLib -Recurse -Force
-
-    if (Test-Path (Join-Path $pgSourceDir "server_license.txt")) {
-        Copy-Item (Join-Path $pgSourceDir "server_license.txt") -Destination $releasePgsql -Force
-    }
-    Write-Host "[OK] Staged portable PostgreSQL runtime safely into release package ($releasePgsql)." -ForegroundColor Green
-} else {
-    Write-Host "[WARN] No PostgreSQL binaries found on build host for bundling." -ForegroundColor Yellow
-}
+# 9.5 Desktop Database Configuration
+Write-Host "[OK] Desktop standalone release configured with persistent embedded SQLite database." -ForegroundColor Green
 
 Write-Host "[OK] Staged production assets safely into release package." -ForegroundColor Green
 
@@ -296,6 +281,30 @@ if (-not $SkipSmokeTest) {
     # Smoke Test 2: --status
     $statusOutput = & $TargetCli --status 2>&1
     Write-Host "[OK] Smoke Test 2 passed: BB_EXCEL-cli.exe --status executed successfully." -ForegroundColor Green
+
+    # Smoke Test 3: relocated copy under a path with spaces and non-ASCII
+    # characters (like OneDrive\ドキュメント), launched from an unrelated CWD.
+    $unicodeName = -join ([char[]](0x30C9, 0x30AD, 0x30E5, 0x30E1, 0x30F3, 0x30C8))
+    $relocRoot = Join-Path $env:TEMP ("BB EXCEL $unicodeName " + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    $relocDir = Join-Path $relocRoot "BB_EXCEL"
+    try {
+        New-Item -ItemType Directory -Path $relocRoot -Force | Out-Null
+        Copy-Item $TargetReleaseDir -Destination $relocDir -Recurse -Force
+        Push-Location $env:SystemRoot
+        try {
+            $relocOutput = & (Join-Path $relocDir "BB_EXCEL-cli.exe") --help 2>&1
+            $relocExit = $LASTEXITCODE
+        } finally {
+            Pop-Location
+        }
+        if ($relocExit -ne 0) {
+            Write-Error "[FAIL] Smoke Test 3 failed from relocated path '$relocDir' (exit $relocExit): $relocOutput"
+            exit 1
+        }
+        Write-Host "[OK] Smoke Test 3 passed: release runs from a path with spaces and Unicode characters." -ForegroundColor Green
+    } finally {
+        Remove-Item $relocRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # ------------------------------------------------------------------------------
@@ -317,11 +326,14 @@ Write-Host "  Release Folder  : $TargetReleaseDir" -ForegroundColor White
 # 13. Portable Release ZIP Packaging
 # ------------------------------------------------------------------------------
 $zipPath = Join-Path $DistDir "BB_EXCEL.$Version.Windows.zip"
-Write-Host "[INFO] Compressing release package to: $zipPath..." -ForegroundColor Cyan
-if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-Compress-Archive -Path "$TargetReleaseDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
+Write-Host "[INFO] Compressing release package atomically via package_release.py..." -ForegroundColor Cyan
+& $VenvPython (Join-Path $ProjectRoot "scripts\package_release.py") $TargetReleaseDir $zipPath
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $zipPath)) {
+    Write-Error "[FAIL] Release archive creation or verification failed."
+    exit 1
+}
 $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash
-Write-Host "[OK] Release archive created: $zipPath" -ForegroundColor Green
+Write-Host "[OK] Release archive created and verified: $zipPath" -ForegroundColor Green
 Write-Host "  Archive SHA-256 : $zipHash" -ForegroundColor White
 
 # ------------------------------------------------------------------------------
@@ -367,7 +379,9 @@ if ($CreateInstaller) {
 # 15. Release Checksums
 # ------------------------------------------------------------------------------
 $checksumPath = Join-Path $DistDir "BB_EXCEL.$Version.SHA256SUMS.txt"
-$checksumFiles = @($TargetExe, $zipPath)
+# Only distributable artifacts are listed. The bare BB_EXCEL.exe is not one:
+# it cannot run without the _internal folder beside it.
+$checksumFiles = @($zipPath)
 if ($installerPath) { $checksumFiles += $installerPath }
 
 $checksumLines = foreach ($file in $checksumFiles) {

@@ -80,6 +80,8 @@ if (-not $isConnected) {
     $candidatePgsql = @(
         (Join-Path $ProjectRoot "pgsql"),
         (Join-Path $ProjectRoot "dist\BB_EXCEL\pgsql"),
+        (Join-Path $ProjectRoot "dist\BB_EXL\pgsql"),
+        "C:\Program Files\PostgreSQL\16",
         (Join-Path $ScriptDir "..\pgsql")
     ) | Where-Object { Test-Path (Join-Path $_ "bin\postgres.exe") } | Select-Object -First 1
 

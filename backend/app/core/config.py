@@ -56,48 +56,70 @@ def resolve_active_env_file() -> str | None:
 
 active_env_path = resolve_active_env_file()
 
-# Load env files with development priority: AppData -> root .env -> backend .env
+# Load active environment file
 try:
     from dotenv import load_dotenv
     if active_env_path:
         load_dotenv(active_env_path, override=False)
-    
-    # In development mode, prioritize backend/.env and repo root .env so user edits take effect immediately
-    _repo_root_env = Path(__file__).resolve().parent.parent.parent.parent / ".env"
-    if _repo_root_env.exists():
-        load_dotenv(_repo_root_env, override=True)
 
-    _backend_env = Path(__file__).resolve().parent.parent.parent / ".env"
-    if _backend_env.exists():
-        load_dotenv(_backend_env, override=True)
+    # In development mode (not frozen), load local env files if active_env_path wasn't found
+    if not getattr(sys, "frozen", False):
+        _backend_env = Path(__file__).resolve().parent.parent.parent / ".env"
+        if _backend_env.exists():
+            load_dotenv(_backend_env, override=False)
+        _repo_root_env = Path(__file__).resolve().parent.parent.parent.parent / ".env"
+        if _repo_root_env.exists():
+            load_dotenv(_repo_root_env, override=False)
 except ImportError:
     pass
 
 def build_db_url() -> str:
     """
-    Construct PostgreSQL database URL.
-    Prefers explicit DATABASE_URL if present, but ensures port synchronization
-    if DB_PORT is set dynamically.
+    Construct database URL according to dual-database architecture:
+    - Standalone desktop release: SQLite (%LOCALAPPDATA%\\BB_EXL\\data\\bb_exl.db)
+    - Hosted web release: PostgreSQL (explicit DATABASE_URL or cloud environment)
     """
-    host = os.getenv("DB_HOST", "127.0.0.1")
-    port = os.getenv("DB_PORT", "5432")
-    name = os.getenv("DB_NAME", "bb_exl")
-    user = os.getenv("DB_USER", "postgres")
-    password = os.getenv("DB_PASSWORD", "postgres")
-
     env_url = os.getenv("DATABASE_URL")
     if env_url:
+        if env_url.startswith("sqlite"):
+            return env_url
         if env_url.startswith("postgres://"):
             env_url = env_url.replace("postgres://", "postgresql://", 1)
-        if f":{port}/" in env_url or not os.getenv("DB_PORT"):
-            return env_url
-        import re
-        return re.sub(r'(@[a-zA-Z0-9\.\-]+):(\d+)(/)', rf'\g<1>:{port}\g<3>', env_url)
+        port = os.getenv("DB_PORT")
+        if port and f":{port}/" not in env_url and "postgresql://" in env_url:
+            import re
+            return re.sub(r'(@[a-zA-Z0-9\.\-]+):(\d+)(/)', rf'\g<1>:{port}\g<3>', env_url)
+        return env_url
 
-    encoded_user = urllib.parse.quote_plus(user)
-    encoded_pass = urllib.parse.quote_plus(password)
+    # Check if explicitly running in a PostgreSQL hosted web environment
+    if os.getenv("RENDER") or os.getenv("POSTGRES_HOST") or os.getenv("DB_ENGINE") == "postgres":
+        host = os.getenv("DB_HOST", "127.0.0.1")
+        port = os.getenv("DB_PORT", "5432")
+        name = os.getenv("DB_NAME", "bb_exl")
+        user = os.getenv("DB_USER", "postgres")
+        password = os.getenv("DB_PASSWORD", "postgres")
+        encoded_user = urllib.parse.quote_plus(user)
+        encoded_pass = urllib.parse.quote_plus(password)
+        return f"postgresql://{encoded_user}:{encoded_pass}@{host}:{port}/{name}"
 
-    return f"postgresql://{encoded_user}:{encoded_pass}@{host}:{port}/{name}"
+    # Default for standalone desktop release: Persistent SQLite database
+    appdata = os.environ.get("LOCALAPPDATA")
+    if appdata:
+        data_dir = Path(appdata) / "BB_EXL" / "data"
+    else:
+        data_dir = Path.home() / ".bb_exl" / "data"
+
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        data_dir = Path(__file__).resolve().parent.parent.parent.parent / "data"
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+
+    db_path = data_dir / "bb_exl.db"
+    return f"sqlite:///{db_path.as_posix()}"
 
 def resolve_frontend_dist() -> Path:
     """Resolve directory containing compiled React production assets."""
