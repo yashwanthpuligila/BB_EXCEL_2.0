@@ -10,7 +10,9 @@ Runs 100% WITHOUT Docker Desktop:
 - Integrated FastAPI backend server + React SPA frontend on loopback (127.0.0.1:8000).
 - Native PostgreSQL readiness verification & automatic service detection.
 - Subprocesses use CREATE_NO_WINDOW: zero black CMD/conhost console window flashes.
-- Microsoft Edge Application Mode with isolated profile directory.
+- Microsoft Edge Application Mode with isolated profile directory. If that window cannot be
+  opened, a BB_EXL dialog explains how to recover; the launcher never hands the address to the
+  Windows default http handler (which shows "Select an app to open this 'http' link").
 - Fast-path warm start (<0.5s) when backend is already running.
 - Clean shutdown handling: prompts user on window close, cleanly terminates only tracked processes.
 - Never touches unrelated processes or global PostgreSQL services.
@@ -74,6 +76,18 @@ RESET = "\033[0m"
 DEFAULT_PORT = 8000
 FRONTEND_URL = f"http://localhost:{DEFAULT_PORT}"
 BACKEND_HEALTH_URL = f"http://127.0.0.1:{DEFAULT_PORT}/api/health"
+
+# open_desktop_window() results
+WINDOW_CLOSED = 0       # the BB_EXL Edge window ran and the user closed it
+WINDOW_DETACHED = 1     # Edge handed the window to an Edge process that was already running
+WINDOW_NOT_OPENED = 2   # no window was opened; the user was shown the BB_EXL guidance dialog
+
+# When an Edge process already holds the BB_EXL profile, a new launch passes the window to it
+# and exits within about a second: code 0 on current Edge builds, 21 on older ones
+# (Chromium's RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED). The window is open in that case.
+EDGE_HANDOFF_EXIT_CODE_LEGACY = 21
+# An exit sooner than this after launch is a handoff or a failure, never a closed window.
+EDGE_IMMEDIATE_EXIT_SECONDS = 3.0
 
 # Persistent logging
 log_file = bb_exl_paths.get_log_file()
@@ -282,14 +296,18 @@ def activate_existing_window() -> bool:
         except Exception:
             pass
 
-    # Fallback: only open browser if backend is actually responding!
+    # Fallback: the window was not found but the backend is up, so ask Edge (with the BB_EXL
+    # profile) to show it again. Never hand the address to the Windows default http handler.
     if probe_backend_healthy(timeout=0.5):
-        try:
-            os.startfile(FRONTEND_URL)
+        edge_exe = find_edge_executable()
+        if edge_exe is None:
+            show_window_unavailable_dialog("Microsoft Edge (msedge.exe) was not found while reopening the window.")
             return True
-        except Exception:
-            import webbrowser
-            webbrowser.open(FRONTEND_URL)
+        try:
+            subprocess.Popen(build_edge_command(edge_exe))
+            return True
+        except Exception as e:
+            show_window_unavailable_dialog(f"Could not start Microsoft Edge while reopening the window: {e!r}")
             return True
 
     return False
@@ -724,61 +742,155 @@ def wait_for_backend_health(timeout_seconds: int = 30) -> bool:
     )
     return False
 
+def find_edge_executable():
+    """Return the path of msedge.exe, or None if Microsoft Edge is not installed."""
+    edge_paths = [
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+    ]
+    return next((p for p in edge_paths if p.exists()), None)
+
+def build_edge_command(edge_exe: Path) -> list:
+    """Edge application-mode command line using the dedicated BB_EXL profile."""
+    return [
+        str(edge_exe),
+        f"--app={FRONTEND_URL}",
+        f"--user-data-dir={bb_exl_paths.get_edge_profile_dir()}",
+        "--window-size=1400,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+    ]
+
+def edge_profile_in_use() -> bool:
+    """True while an Edge process holds the BB_EXL profile (Chromium keeps a 'lockfile' there)."""
+    try:
+        return (bb_exl_paths.get_edge_profile_dir() / "lockfile").exists()
+    except Exception:
+        return False
+
+def copy_text_to_clipboard(text: str) -> bool:
+    """Best-effort copy to the Windows clipboard. Never raises; returns True on success."""
+    if sys.platform != "win32":
+        return False
+    try:
+        res = run_cmd(["clip"], input=text, text=True, capture_output=True, timeout=5)
+        if res.returncode == 0:
+            return True
+        logging.warning(f"clip.exe returned exit code {res.returncode} while copying the BB_EXL address.")
+    except Exception as e:
+        logging.warning(f"Could not copy the BB_EXL address to the clipboard: {e!r}")
+    return False
+
+def show_window_unavailable_dialog(reason: str, browser_mode: bool = False) -> None:
+    """
+    Tell the user, in plain language, that the BB_EXL window could not be opened and how to
+    recover. The technical reason goes to the launcher log only. Offers to copy the local
+    address; clipboard failure never affects startup.
+    """
+    if browser_mode:
+        log_info(f"BB_EXL window not opened: {reason}")
+        title = "BB_EXL — Open in Your Browser"
+        intro = (
+            "BB_EXL is running on this computer.\n\n"
+            "To use it in your own web browser, open this address:\n"
+            f"    {FRONTEND_URL}\n\n"
+            "For the dedicated BB_EXL window, start BB_EXL normally. Microsoft Edge is required for that window."
+        )
+        icon = 0x40  # MB_ICONINFORMATION
+    else:
+        log_error(f"BB_EXL window was not opened: {reason}")
+        title = "BB_EXL — Window Could Not Be Opened"
+        intro = (
+            "BB_EXL is running on this computer, but its dedicated window could not be opened.\n\n"
+            "BB_EXL opens in Microsoft Edge. Please install Microsoft Edge, or repair it from "
+            "Windows Settings → Apps → Installed apps → Microsoft Edge → Modify → Repair, "
+            "and then open BB_EXL again.\n\n"
+            "Advanced: you can also open BB_EXL in any web browser at this address:\n"
+            f"    {FRONTEND_URL}"
+        )
+        icon = 0x30  # MB_ICONWARNING
+
+    choice = show_message_box(
+        title,
+        intro + "\n\nClick 'Yes' to copy this address, or 'No' to close this message.",
+        0x04 | icon  # MB_YESNO
+    )
+    if choice != 6:  # IDYES
+        return
+
+    if copy_text_to_clipboard(FRONTEND_URL):
+        log_info("BB_EXL address copied to the clipboard at the user's request.")
+        show_message_box(
+            "BB_EXL — Address Copied",
+            f"The address {FRONTEND_URL} has been copied.\n\n"
+            "Paste it into your web browser's address bar to open BB_EXL.",
+            0x40
+        )
+    else:
+        show_message_box(
+            "BB_EXL — Address",
+            "BB_EXL could not copy the address automatically.\n\n"
+            f"Please type this address into your web browser:\n    {FRONTEND_URL}",
+            0x40
+        )
+
 def open_desktop_window(mode: str = "auto") -> int:
     """
-    Launch BB_EXL in Microsoft Edge Application Mode with dedicated profile.
-    Falls back to default browser if Edge is absent or fails.
+    Launch BB_EXL in Microsoft Edge Application Mode with the dedicated BB_EXL profile.
+
+    The address is never handed to the Windows default http handler: if Edge is missing,
+    cannot start or fails immediately, the BB_EXL guidance dialog is shown instead.
     Returns:
-      0 if the window process ran for a session and was closed by the user.
-      1 if the browser opened via default browser / detached.
+      WINDOW_CLOSED (0)     the Edge window ran for a session and was closed by the user.
+      WINDOW_DETACHED (1)   Edge passed the window to an already-running Edge process.
+      WINDOW_NOT_OPENED (2) no window was opened; the guidance dialog was shown.
     """
-    if mode in ("auto", "edge"):
-        edge_paths = [
-            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        ]
-        edge_exe = next((p for p in edge_paths if p.exists()), None)
+    if mode == "browser":
+        show_window_unavailable_dialog("--mode browser requested; the address is shown to the user instead of "
+                                       "being passed to the Windows default http handler.", browser_mode=True)
+        return WINDOW_NOT_OPENED
 
-        if edge_exe:
-            log_info(f"Opening BB_EXL in Microsoft Edge App Mode ({edge_exe.name})...")
-            profile_dir = bb_exl_paths.get_edge_profile_dir()
+    edge_exe = find_edge_executable()
+    if edge_exe is None:
+        show_window_unavailable_dialog("Microsoft Edge (msedge.exe) was not found in Program Files.")
+        return WINDOW_NOT_OPENED
 
-            cmd = [
-                str(edge_exe),
-                f"--app={FRONTEND_URL}",
-                "--window-size=1400,900",
-                "--no-first-run",
-                "--no-default-browser-check"
-            ]
-            t_start = time.time()
-            try:
-                proc = subprocess.Popen(cmd)
-                log_success("BB_EXL Desktop Application is now active.")
-                ret = proc.wait()
-                duration = time.time() - t_start
-                log_info(f"Edge process exited with code {ret} after {duration:.2f}s.")
-
-                # If Edge failed or exited immediately (e.g. exit code 21), fall back to default browser!
-                if ret != 0 or duration < 1.0:
-                    log_warn(f"Edge app mode returned {ret} in {duration:.2f}s; launching in default browser...")
-                    try:
-                        os.startfile(FRONTEND_URL)
-                    except Exception:
-                        import webbrowser
-                        webbrowser.open(FRONTEND_URL)
-                    return 1
-
-                return 0
-            except Exception as e:
-                log_warn(f"Failed to launch Edge app mode: {e}")
-
-    log_warn("Opening in default web browser...")
+    log_info(f"Opening BB_EXL in Microsoft Edge App Mode ({edge_exe})...")
+    t_start = time.time()
     try:
-        os.startfile(FRONTEND_URL)
-    except Exception:
-        import webbrowser
-        webbrowser.open(FRONTEND_URL)
-    return 1
+        proc = subprocess.Popen(build_edge_command(edge_exe))
+    except Exception as e:
+        logging.exception("Microsoft Edge could not be started.")
+        show_window_unavailable_dialog(f"Starting {edge_exe} failed: {e!r}")
+        return WINDOW_NOT_OPENED
+
+    log_success("BB_EXL Desktop Application is now active.")
+    ret = proc.wait()
+    duration = time.time() - t_start
+    log_info(f"Edge process exited with code {ret} after {duration:.2f}s.")
+
+    # Code 21 only ever means "handed off". A quick 0 means the same only if another Edge
+    # process really holds the BB_EXL profile; otherwise Edge quit without opening anything.
+    if ret == EDGE_HANDOFF_EXIT_CODE_LEGACY or (
+        ret == 0 and duration < EDGE_IMMEDIATE_EXIT_SECONDS and edge_profile_in_use()
+    ):
+        log_info("Edge passed the BB_EXL window to an already-running Edge process.")
+        return WINDOW_DETACHED
+
+    if duration < EDGE_IMMEDIATE_EXIT_SECONDS:
+        show_window_unavailable_dialog(f"Edge exited immediately with code {ret} after {duration:.2f}s.")
+        return WINDOW_NOT_OPENED
+
+    if ret != 0:
+        log_warn(f"Edge window session ended with exit code {ret} after {duration:.2f}s.")
+    return WINDOW_CLOSED
+
+def log_window_result(win_code: int):
+    """Log what happened to the window when the user will not be asked to stop the backend."""
+    if win_code == WINDOW_NOT_OPENED:
+        log_info("BB_EXL window was not opened; backend left running so the local address keeps working.")
+    else:
+        log_info("BB_EXL window is open in an existing Edge process. Backend running in background.")
 
 def stop_services():
     """Cleanly stop the BB_EXL backend process and any managed PostgreSQL instance."""
@@ -953,7 +1065,7 @@ def main():
             profiler.end_phase()
 
             # Window closed confirmation (only if user actually ran and closed the window)
-            if win_code == 0:
+            if win_code == WINDOW_CLOSED:
                 choice = show_message_box(
                     "BB_EXL — Close ERP",
                     "The BB_EXL application window was closed.\n\n"
@@ -967,7 +1079,7 @@ def main():
                 else:
                     log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
             else:
-                log_info("Application active in browser. Backend running in background.")
+                log_window_result(win_code)
         return
 
     # 7. Cold Startup Path
@@ -996,7 +1108,7 @@ def main():
         profiler.end_phase()
 
         # Window closed confirmation (only if user actually ran and closed the window)
-        if win_code == 0:
+        if win_code == WINDOW_CLOSED:
             choice = show_message_box(
                 "BB_EXL — Close ERP",
                 "The BB_EXL application window was closed.\n\n"
@@ -1010,7 +1122,7 @@ def main():
             else:
                 log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
         else:
-            log_info("Application active in browser. Backend running in background.")
+            log_window_result(win_code)
     else:
         log_success("Backend started in background mode.")
         return
