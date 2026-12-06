@@ -3,11 +3,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from app.core.config import settings
 from app.db.session import get_db
 from app.core.auth import get_current_user, require_admin
 from app.models.user import User
 from app.models.settings import BusinessSettings
-from app.schemas.settings import BusinessSettingsResponse, BusinessSettingsUpdate
+from app.schemas.settings import BusinessSettingsResponse, BusinessSettingsUpdate, ResetBusinessDataRequest
+from app.services.data_reset_service import (
+    RESET_CONFIRMATION_WORD,
+    count_business_records,
+    reset_business_data,
+)
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
@@ -42,6 +48,42 @@ async def update_settings(
     db.commit()
     db.refresh(b)
     return b
+
+@router.get("/setup-status")
+async def get_setup_status(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)]
+):
+    """What a new installation still needs: company details, a first customer, a first product."""
+    b = db.query(BusinessSettings).filter(BusinessSettings.id == 1).first()
+    counts = count_business_records(db)
+    business_ok = bool(b and (b.business_name or "").strip())
+    return {
+        "business_details_complete": business_ok,
+        "customers": counts["customers"],
+        "products": counts["products"],
+        "invoices": counts["invoices"],
+        "setup_complete": business_ok and counts["customers"] > 0 and counts["products"] > 0,
+    }
+
+@router.post("/reset-business-data")
+async def reset_business_data_endpoint(
+    req: ResetBusinessDataRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_admin)]
+):
+    """
+    Permanently delete customers, products, invoices, payments, imports and audit history
+    (and with full=true the company details and other user accounts). Admin only; the caller
+    must type RESET. A backup is written first; if it fails nothing is deleted.
+    """
+    if req.confirm != RESET_CONFIRMATION_WORD:
+        raise HTTPException(status_code=400, detail=f"Type {RESET_CONFIRMATION_WORD} in capital letters to confirm the reset.")
+    try:
+        result = reset_business_data(db, acting_admin=current_user, full=req.full)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Reset was not carried out; no data was deleted. {e}")
+    return result
 
 @router.get("/database")
 async def get_database_status(

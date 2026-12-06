@@ -8,6 +8,7 @@ import { cn, formatCurrency, formatDate } from '@/lib/utils'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui/States'
 import { useThemeColors } from '@/hooks/useTheme'
+import { GettingStarted } from '@/components/onboarding/GettingStarted'
 
 /** Chart colours come from the theme tokens (SVG attributes need plain colour strings). */
 const CHART_TOKENS = {
@@ -190,6 +191,8 @@ export const DashboardPage: React.FC = () => {
           </>
         }
       />
+
+      <GettingStarted />
 
       {isLoading ? (
         <div className="card">

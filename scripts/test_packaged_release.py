@@ -113,9 +113,15 @@ def run_tests():
     assert res.status_code == 200, f"Product list failed: {res.text}"
     products = res.json()
     print(f"       Existing products: {len(products)}")
-    assert len(products) > 0, "No products available in catalog"
-    first_product = products[0]
-    print(f"       Sample product: {first_product.get('name')} (Price: Rs. {first_product.get('selling_price')})")
+    # A new installation has no products, so the test creates the one it needs.
+    import time as _time
+    res = session.post(f"{BASE_URL}/products", json={
+        "sku": f"PKG-TEST-{int(_time.time())}", "name": "Packaging Test Product", "unit": "pcs",
+        "selling_price": 100.0, "tax_rate": 0.0,
+    }, timeout=5)
+    assert res.status_code in (200, 201), f"Create product failed: {res.text}"
+    first_product = res.json()
+    print(f"       Created product: {first_product.get('name')} (Price: Rs. {first_product.get('selling_price')})")
     print("       -> Product test PASSED")
 
     # 8. Invoice Creation & Calculations

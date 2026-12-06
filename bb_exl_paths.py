@@ -194,3 +194,69 @@ def get_frontend_dist_dir() -> Path:
             return c.resolve()
 
     return (app_dir / "frontend" / "dist").resolve()
+
+
+# ---------------------------------------------------------------------------
+# New installation vs. existing installation
+# ---------------------------------------------------------------------------
+# The install folder (%LOCALAPPDATA%\Programs\BB Excel) says nothing about whether this user
+# already has BB_EXL data: uninstalling removes it but keeps %LOCALAPPDATA%\BB_EXL, and older
+# releases ran from other folders. These checks look at where the data actually lives.
+# They only decide what to log and how to write a missing configuration file; BB_EXL never
+# deletes or overwrites business data based on them.
+
+def get_previous_release_env_files() -> list:
+    """.env files used by earlier desktop releases that ran from fixed folders."""
+    candidates = [
+        get_app_env_file(),
+        Path(r"C:\BB_EXEL") / ".env",
+        Path(r"C:\BB_EXCEL") / ".env",
+    ]
+    appdata = os.environ.get("LOCALAPPDATA")
+    if appdata:
+        candidates.append(Path(appdata) / "Programs" / "BB Excel" / ".env")
+    seen, result = set(), []
+    for c in candidates:
+        key = str(c).lower()
+        if key not in seen:
+            seen.add(key)
+            result.append(c)
+    return result
+
+
+def find_existing_installation_evidence() -> list:
+    """
+    Return a description of every sign of an earlier BB_EXL installation for this user.
+    An empty list means a genuinely new installation.
+    """
+    base = get_local_appdata_dir()
+    evidence = []
+    if get_user_env_file().exists():
+        evidence.append(f"configuration file {get_user_env_file()}")
+    db = get_sqlite_db_path()
+    if db.exists() and db.stat().st_size > 0:
+        evidence.append(f"SQLite database {db}")
+    if (get_data_dir() / "PG_VERSION").exists():
+        evidence.append(f"PostgreSQL data folder {get_data_dir()}")
+    if (base / "invoice_learning.db").exists():
+        evidence.append(f"legacy learning database {base / 'invoice_learning.db'}")
+    if (base / "Invoice Storage").exists():
+        evidence.append(f"legacy invoice storage {base / 'Invoice Storage'}")
+    for env_file in get_previous_release_env_files():
+        try:
+            if env_file.exists():
+                evidence.append(f"previous release configuration {env_file}")
+        except OSError:
+            pass
+    return evidence
+
+
+def has_legacy_postgres_data_only() -> bool:
+    """A PostgreSQL cluster from an older release exists, but no SQLite database does."""
+    db = get_sqlite_db_path()
+    return (get_data_dir() / "PG_VERSION").exists() and not (db.exists() and db.stat().st_size > 0)
+
+
+def get_first_run_marker() -> Path:
+    """Informational record of when and how this profile was first initialised."""
+    return get_local_appdata_dir() / "runtime" / "first_run.json"

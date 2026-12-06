@@ -2,6 +2,26 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
+## [1.5.0] - 2026-12-06
+
+### Fixed
+- **A new installation opened with sample business data** (customers such as "vinayaka sanitory", 34 catalog products, 7 invoices, and made-up company details: GSTIN, bank account, IFSC, phone). The data was not in a bundled database: every start-up ran `seed_initial_database`, which inserted the sample customers, products and invoices whenever the customers table was empty, and the business settings table had the sample company details as column defaults. Now:
+  - first start-up creates only the tables, a business settings record with **blank** company details, and the administrator account. No customers, products, invoices or payments;
+  - the sample data lives in `backend/tests/demo_data.py` for the automated tests only, and is never packaged;
+  - deleting every customer no longer brings the sample customers back on the next start-up (the old seed refilled an empty customers table);
+  - the sign-in page no longer shows a made-up revenue figure and invoice ("sri laxmi", INV-20260914-150742-001).
+- `.env.example` no longer carries a default administrator password.
+- The desktop launcher now checks the same port the backend listens on (`PORT`, then `BACKEND_PORT`, default 8000). Before, a `PORT` setting moved the backend but the launcher kept waiting on port 8000.
+
+### Added
+- **Getting started** checklist on the dashboard of a new installation: enter company details, add the first customer, add the first product. It disappears once all three are done.
+- **Settings → Database → Reset business data** (administrators only). Permanently deletes customers, products, invoices, payments, reports, imported data and suggestion history after you type `RESET`. A backup is saved to `%LOCALAPPDATA%\BB_EXL\backups` first; if the backup fails, nothing is deleted. The administrator account and company details are kept; *Full reset* also clears the company details and other user accounts. It never runs automatically.
+- New installation vs. existing data is decided from where the data lives (`%LOCALAPPDATA%\BB_EXL\.env`, `data\bb_exl.db`, a PostgreSQL data folder or learning database from older releases, and `.env` files of earlier release folders), not from the install folder. The launcher records the result once in `%LOCALAPPDATA%\BB_EXL\runtime\first_run.json`. If only an older release's PostgreSQL data exists and its configuration file is missing, BB_EXL stays on PostgreSQL instead of opening a new empty database. If the configuration file is recreated for existing data, the launcher no longer shows a new password that would not work.
+- The Windows build and the ZIP packaging fail if the release contains any database file, `.env` file, backup, user-data folder, test code, the demo dataset, or any of the sample records (checked in files and in the Python modules compiled into `BB_EXCEL.exe`). `scripts\test_erp_integration.py`, which creates test records in the running app, is no longer shipped.
+
+### Upgrading
+- Upgrades and reinstalls keep every existing record: start-up only adds missing tables and accounts and never changes or deletes data. Installations that already contain the old sample records keep them, because they cannot be told apart safely from records you have edited. To remove them, use **Settings → Database → Reset business data**.
+
 ## [1.4.0] - 2026-12-06
 
 ### Fixed

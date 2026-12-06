@@ -220,11 +220,14 @@ INITIAL_ADMIN_PASSWORD=<random value generated on first launch>
 
 ## 👤 Administrator Initialization & Default Accounts
 
-- **First Launch**: When the database is newly created, the application lifespan seeds:
-  - Default business profile (Sri Laxmi Gayatri Traders, GSTIN `36ABCDE1234F1Z5`).
-  - Default product categories and catalog items.
-  - Initial Administrator account (`admin@srilaxmigayatritraders.com`, with the random password from `INITIAL_ADMIN_PASSWORD` in `%LOCALAPPDATA%\BB_EXL\.env`).
-- **Subsequent Launches**: Existing records are detected and preserved. The database is never overwritten or reset.
+- **New installation** (no earlier BB_EXL data for this Windows user): BB_EXL starts with an **empty database**. It creates only:
+  - the database tables;
+  - a business settings record with blank company details (enter them in **Settings → Business**);
+  - the administrator account (`admin@srilaxmigayatritraders.com`, with the random password shown once and stored as `INITIAL_ADMIN_PASSWORD` in `%LOCALAPPDATA%\BB_EXL\.env`).
+
+  No customers, products, invoices or payments are created. The dashboard shows a short *getting started* checklist (company details, first customer, first product) until those are done.
+- **Upgrade or reinstall**: BB_EXL decides whether data already exists by looking where the data lives (`%LOCALAPPDATA%\BB_EXL\.env`, `data\bb_exl.db`, a PostgreSQL data folder from older releases, and configuration files of earlier releases), not at the install folder. Start-up only *adds* missing tables and the missing administrator account; it never changes or deletes existing records. Uninstalling removes the program folder only, so reinstalling opens your existing data.
+- **Reset business data** (Settings → Database, administrators only): permanently deletes customers, products, invoices, payments, reports, imported data and suggestion history after you type `RESET`. A backup of the database is saved to `%LOCALAPPDATA%\BB_EXL\backups` first. The administrator account and company details are kept unless you tick *Full reset*. It never runs automatically.
 
 ---
 

@@ -75,7 +75,9 @@ RED = "\033[91m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
 
-DEFAULT_PORT = 8000
+# Same setting the backend reads (app.core.config: PORT, then BACKEND_PORT), so the launcher
+# always probes the port its backend actually listens on. Default 8000.
+DEFAULT_PORT = int(os.environ.get("PORT") or os.environ.get("BACKEND_PORT") or 8000)
 FRONTEND_URL = f"http://localhost:{DEFAULT_PORT}"
 BACKEND_HEALTH_URL = f"http://127.0.0.1:{DEFAULT_PORT}/api/health"
 
@@ -353,8 +355,41 @@ def update_env_db_port(new_port: int):
     except Exception as e:
         log_warn(f"Failed to update port in {env_file}: {e}")
 
+def record_first_run(evidence: list) -> None:
+    """
+    Write runtime\\first_run.json once per profile: when BB_EXL first ran here, which version,
+    and whether earlier BB_EXL data was found. Informational only: nothing is ever deleted
+    or reset because of it.
+    """
+    marker = bb_exl_paths.get_first_run_marker()
+    if marker.exists():
+        return
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({
+            "first_run_version": APP_VERSION,
+            "first_run_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "installation": "existing" if evidence else "new",
+            "evidence": evidence,
+        }, indent=2), encoding="utf-8")
+    except Exception as e:
+        log_warn(f"Could not write first-run marker: {e}")
+
 def ensure_env_file() -> Path:
-    """Ensure a valid local .env configuration exists in %LOCALAPPDATA%\\BB_EXL\\.env."""
+    """
+    Ensure a valid local .env configuration exists in %LOCALAPPDATA%\\BB_EXL\\.env.
+
+    New installation vs. existing data is decided from where the data actually lives
+    (bb_exl_paths.find_existing_installation_evidence), not from the install folder.
+    This function only ever creates a missing configuration file; it never touches a database.
+    """
+    evidence = bb_exl_paths.find_existing_installation_evidence()
+    record_first_run(evidence)
+    if evidence:
+        log_info("Existing BB_EXL data found; it is kept as is: " + "; ".join(evidence))
+    else:
+        log_info("New installation: no earlier BB_EXL data for this Windows user. Starting with an empty database.")
+
     env_file = bb_exl_paths.resolve_active_env_file()
     if env_file.exists():
         return env_file
@@ -362,13 +397,31 @@ def ensure_env_file() -> Path:
     random_secret = secrets.token_hex(32)
     random_admin_pw = secrets.token_urlsafe(12)
     sqlite_url = bb_exl_paths.get_sqlite_db_url()
+    sqlite_db = bb_exl_paths.get_sqlite_db_path()
+    existing_data = (sqlite_db.exists() and sqlite_db.stat().st_size > 0) or (bb_exl_paths.get_data_dir() / "PG_VERSION").exists()
+
+    # An older release kept its records in PostgreSQL (data\PG_VERSION) and there is no SQLite
+    # database. Without its configuration file, defaulting to SQLite would open a new empty
+    # database and hide those records, so this profile stays on PostgreSQL.
+    if bb_exl_paths.has_legacy_postgres_data_only():
+        log_warn(f"PostgreSQL data from an earlier release found in {bb_exl_paths.get_data_dir()}; BB_EXL will keep using it.")
+        database_block = (
+            "# Database Configuration: an earlier BB_EXL release stored records in PostgreSQL.\n"
+            "# BB_EXL stays on PostgreSQL so those records are not hidden behind a new empty database.\n"
+            "DB_ENGINE=postgres\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_NAME=bb_exl\n"
+            "DB_USER=postgres\nDB_PASSWORD=postgres"
+        )
+    else:
+        database_block = (
+            "# Database Configuration (Persistent SQLite for Standalone Desktop)\n"
+            f"DATABASE_URL={sqlite_url}"
+        )
 
     content = f"""# BB_EXL Local Desktop Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
 ENVIRONMENT="production"
 
-# Database Configuration (Persistent SQLite for Standalone Desktop)
-DATABASE_URL={sqlite_url}
+{database_block}
 
 # Security
 SECRET_KEY={random_secret}
@@ -383,7 +436,7 @@ GOOGLE_CLIENT_SECRET=
 # Admin User
 INITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com
 INITIAL_ADMIN_PASSWORD={random_admin_pw}
-INITIAL_ADMIN_NAME="Sri Laxmi Gayatri (Admin)"
+INITIAL_ADMIN_NAME="Administrator"
 """
     try:
         env_file.parent.mkdir(parents=True, exist_ok=True)
@@ -394,6 +447,18 @@ INITIAL_ADMIN_NAME="Sri Laxmi Gayatri (Admin)"
         except Exception:
             pass
         log_success(f"Generated secure desktop configuration at: {env_file}")
+        if existing_data:
+            # The administrator account already exists in the kept database, with its own
+            # password; the generated one only applies to accounts that do not exist yet.
+            log_info("Configuration recreated for existing data; existing sign-in details are unchanged.")
+            show_message_box(
+                "BB_EXL — Configuration Restored",
+                "BB_EXL found your existing data and has kept it.\n\n"
+                "A new configuration file was created. Sign in with your existing email and password.\n\n"
+                f"Configuration file:\n{env_file}",
+                0x40  # MB_ICONINFORMATION
+            )
+            return env_file
         log_info("Initial administrator: admin@srilaxmigayatritraders.com (password shown once at first run; also stored as INITIAL_ADMIN_PASSWORD in the .env file).")
         show_message_box(
             "BB_EXL — Administrator Account Created",
