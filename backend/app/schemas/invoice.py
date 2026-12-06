@@ -2,18 +2,41 @@ import uuid
 from datetime import datetime, date
 from decimal import Decimal
 from typing import Any
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.models.invoice import InvoiceType, InvoiceStatus
 from app.schemas.invoice_form import InvoiceCustomFieldValueResponse
+
+class NewCustomerDetails(BaseModel):
+    """Details of a customer that does not exist yet; saved with the invoice."""
+    phone: str | None = Field(default=None, max_length=64)
+    email: str | None = Field(default=None, max_length=255)
+    gstin: str | None = Field(default=None, max_length=32)
+    address: str | None = Field(default=None, max_length=2000)
+    state: str | None = Field(default=None, max_length=128)
+    notes: str | None = Field(default=None, max_length=4000)
+
+class NewProductDetails(BaseModel):
+    """Details of a product that is not in the catalog yet; saved with the invoice."""
+    sku: str | None = Field(default=None, max_length=64)
+    category: str | None = Field(default=None, max_length=128)
+    unit: str | None = Field(default=None, max_length=32)
+    tax_rate: Decimal | None = None
+    hsn_code: str | None = Field(default=None, max_length=16)
+    description: str | None = Field(default=None, max_length=4000)
 
 class InvoiceItemCreate(BaseModel):
     product_id: uuid.UUID | None = None
     product_name: str | None = None
     sku: str | None = None
-    quantity: Decimal
-    unit_price: Decimal
-    discount: Decimal = Decimal("0.00")
+    quantity: Decimal = Field(gt=0)
+    unit_price: Decimal = Field(ge=0)
+    discount: Decimal = Field(default=Decimal("0.00"), ge=0)
     tax_rate: Decimal = Decimal("0.00")
+    # A typed product (no product_id) is added to the Products catalog when the invoice is saved
+    save_to_catalog: bool = False
+    product_details: NewProductDetails | None = None
+    # Create it even though a similar product exists (after the user chose "create a separate one")
+    create_new_product: bool = False
 
 class InvoiceItemResponse(BaseModel):
     id: uuid.UUID
@@ -49,6 +72,10 @@ class InvoiceCreate(BaseModel):
     notes: str | None = None
     # Values of the custom fields on the user's invoice form, keyed by field key.
     custom_fields: dict[str, Any] | None = None
+    # A new customer (shop_name not matching an existing one) is saved with these details
+    customer_details: NewCustomerDetails | None = None
+    # Create a new customer even though a similar one exists (the user chose "create a separate one")
+    create_new_customer: bool = False
 
 class InvoiceUpdate(BaseModel):
     customer_id: uuid.UUID | None = None
@@ -63,6 +90,8 @@ class InvoiceUpdate(BaseModel):
     notes: str | None = None
     # None leaves stored custom field values unchanged; only the keys sent are changed.
     custom_fields: dict[str, Any] | None = None
+    customer_details: NewCustomerDetails | None = None
+    create_new_customer: bool = False
 
 class InvoiceResponse(BaseModel):
     id: uuid.UUID
@@ -99,6 +128,9 @@ class InvoiceDetailResponse(InvoiceResponse):
     items: list[InvoiceItemResponse] = []
     payments_count: int = 0
     custom_fields: list[InvoiceCustomFieldValueResponse] = []
+    # Set on create/update responses: records saved together with this invoice
+    created_customer: str | None = None
+    created_products: list[str] = []
 
 class BulkDeleteRequest(BaseModel):
     invoice_ids: list[uuid.UUID]

@@ -24,6 +24,7 @@ export interface Customer {
   shipping_address?: string | null
   state: string
   state_code: string
+  notes?: string | null
   is_archived: boolean
   total_spend: number
   invoices_count: number
@@ -48,6 +49,7 @@ export interface Product {
   unit: string
   selling_price: number
   tax_rate: number
+  hsn_code?: string | null
   is_archived: boolean
   sold_count: number
   total_revenue: number
@@ -103,6 +105,39 @@ export interface Invoice {
   items?: InvoiceItem[]
   /** Values of custom invoice fields (detail responses only) */
   custom_fields?: InvoiceCustomFieldValue[]
+  /** Create/update responses: a customer saved together with this invoice */
+  created_customer?: string | null
+  /** Create/update responses: catalog products saved together with this invoice */
+  created_products?: string[]
+}
+
+/** A record that probably already exists (HTTP 409 when saving an invoice). */
+export interface DuplicateCustomerCandidate {
+  id: string
+  name: string
+  area: string
+  phone?: string | null
+  gstin?: string | null
+  email?: string | null
+  reasons: string[]
+}
+
+export interface DuplicateProductCandidate {
+  id: string
+  name: string
+  sku: string
+  unit: string
+  selling_price: string
+  tax_rate: string
+  hsn_code?: string | null
+  reasons: string[]
+}
+
+export interface PossibleDuplicates {
+  code: 'possible_duplicates'
+  message: string
+  customer: { name: string; candidates: DuplicateCustomerCandidate[] } | null
+  products: { line: number; name: string; candidates: DuplicateProductCandidate[] }[]
 }
 
 export interface InvoiceCustomFieldValue {

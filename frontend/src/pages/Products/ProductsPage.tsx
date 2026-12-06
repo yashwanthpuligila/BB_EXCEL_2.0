@@ -8,6 +8,7 @@ import { getApiErrorMessage } from '@/lib/errors'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState, ErrorState, PageHeader, Spinner, TableSkeleton } from '@/components/ui/States'
 import { useDebouncedValue } from '@/hooks/useUiHelpers'
+import { gstRateError, hsnError } from '@/lib/parties'
 import { toast } from 'sonner'
 
 const EMPTY_FORM = {
@@ -16,16 +17,18 @@ const EMPTY_FORM = {
   category_id: '',
   unit: 'pcs',
   selling_price: '',
+  tax_rate: '0',
+  hsn_code: '',
   description: '',
 }
 
-type FormErrors = { sku?: string; name?: string; selling_price?: string }
+type FormErrors = { sku?: string; name?: string; selling_price?: string; tax_rate?: string; hsn_code?: string }
 
 export const ProductsPage: React.FC = () => {
   const queryClient = useQueryClient()
   const searchId = useId()
   const categoryFilterId = useId()
-  const f = { sku: useId(), category: useId(), name: useId(), unit: useId(), price: useId(), desc: useId() }
+  const f = { sku: useId(), category: useId(), name: useId(), unit: useId(), price: useId(), desc: useId(), gst: useId(), hsn: useId() }
 
   const [search, setSearch] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState('')
@@ -105,9 +108,13 @@ export const ProductsPage: React.FC = () => {
     if (!productForm.sku.trim()) errs.sku = 'Enter a SKU code.'
     if (!productForm.name.trim()) errs.name = 'Enter the product name.'
     if (!productForm.selling_price.trim() || !Number.isFinite(price) || price < 0) errs.selling_price = 'Enter a price of 0 or more.'
+    if (gstRateError(productForm.tax_rate)) errs.tax_rate = gstRateError(productForm.tax_rate)
+    if (hsnError(productForm.hsn_code)) errs.hsn_code = hsnError(productForm.hsn_code)
     setFormErrors(errs)
-    if (errs.sku || errs.name || errs.selling_price) {
-      document.getElementById(errs.sku ? f.sku : errs.name ? f.name : f.price)?.focus()
+    if (errs.sku || errs.name || errs.selling_price || errs.tax_rate || errs.hsn_code) {
+      document
+        .getElementById(errs.sku ? f.sku : errs.name ? f.name : errs.selling_price ? f.price : errs.tax_rate ? f.gst : f.hsn)
+        ?.focus()
       return
     }
 
@@ -117,7 +124,9 @@ export const ProductsPage: React.FC = () => {
       category_id: productForm.category_id || undefined,
       unit: productForm.unit.trim() || 'pcs',
       selling_price: price,
-      tax_rate: 0,
+      // kept as saved (e.g. from an invoice); never reset to 0 by an edit
+      tax_rate: Number(productForm.tax_rate.trim() || '0'),
+      hsn_code: productForm.hsn_code.replace(/\s+/g, '') || null,
       description: productForm.description.trim(),
     }
     if (editingProduct) updateMutation.mutate({ id: editingProduct.id, data: payload as any })
@@ -139,6 +148,8 @@ export const ProductsPage: React.FC = () => {
       category_id: p.category_id || '',
       unit: p.unit,
       selling_price: String(p.selling_price),
+      tax_rate: String(Number(p.tax_rate ?? 0)),
+      hsn_code: p.hsn_code || '',
       description: p.description || '',
     })
     setFormErrors({})
@@ -352,7 +363,7 @@ export const ProductsPage: React.FC = () => {
                 placeholder="e.g. SKU-NEP-01"
                 aria-invalid={formErrors.sku ? true : undefined}
                 aria-describedby={formErrors.sku ? `${f.sku}-err` : undefined}
-                className="field-input uppercase"
+                className="field-input uppercase placeholder:normal-case"
               />
               {formErrors.sku && (
                 <p id={`${f.sku}-err`} className="field-error">
@@ -423,6 +434,51 @@ export const ProductsPage: React.FC = () => {
               {formErrors.selling_price && (
                 <p id={`${f.price}-err`} className="field-error">
                   {formErrors.selling_price}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor={f.gst} className="field-label">
+                GST rate (%)
+              </label>
+              <input
+                id={f.gst}
+                type="text"
+                inputMode="decimal"
+                value={productForm.tax_rate}
+                onChange={(e) => field('tax_rate', e.target.value)}
+                aria-invalid={formErrors.tax_rate ? true : undefined}
+                aria-describedby={formErrors.tax_rate ? `${f.gst}-err` : undefined}
+                className="field-input"
+              />
+              {formErrors.tax_rate && (
+                <p id={`${f.gst}-err`} className="field-error">
+                  {formErrors.tax_rate}
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor={f.hsn} className="field-label">
+                HSN / SAC <span className="font-normal text-ink-muted">(optional)</span>
+              </label>
+              <input
+                id={f.hsn}
+                type="text"
+                inputMode="numeric"
+                maxLength={16}
+                value={productForm.hsn_code}
+                onChange={(e) => field('hsn_code', e.target.value)}
+                placeholder="e.g. 3917"
+                aria-invalid={formErrors.hsn_code ? true : undefined}
+                aria-describedby={formErrors.hsn_code ? `${f.hsn}-err` : undefined}
+                className="field-input"
+              />
+              {formErrors.hsn_code && (
+                <p id={`${f.hsn}-err`} className="field-error">
+                  {formErrors.hsn_code}
                 </p>
               )}
             </div>

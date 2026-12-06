@@ -25,6 +25,7 @@ class ProductBase(BaseModel):
     unit: str = "pcs"
     selling_price: Decimal
     tax_rate: Decimal = Decimal("0.00")
+    hsn_code: str | None = None
 
 class ProductCreate(ProductBase):
     pass
@@ -37,6 +38,7 @@ class ProductUpdate(BaseModel):
     unit: str | None = None
     selling_price: Decimal | None = None
     tax_rate: Decimal | None = None
+    hsn_code: str | None = None
     is_archived: bool | None = None
 
 class ProductResponse(ProductBase):

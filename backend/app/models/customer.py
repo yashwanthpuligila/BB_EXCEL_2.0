@@ -20,6 +20,8 @@ class Customer(Base):
     shipping_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     state: Mapped[str] = mapped_column(String(128), default="Telangana", nullable=False)
     state_code: Mapped[str] = mapped_column(String(4), default="36", nullable=False)
+    # Added after 1.6.0: app.db.schema_upgrade adds it to databases created by older versions
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

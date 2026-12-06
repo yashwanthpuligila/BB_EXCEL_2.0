@@ -81,6 +81,7 @@ async def list_customers(
             shipping_address=c.shipping_address,
             state=c.state,
             state_code=c.state_code,
+            notes=c.notes,
             is_archived=c.is_archived,
             created_at=c.created_at,
             updated_at=c.updated_at,
@@ -128,7 +129,8 @@ async def create_customer(
         billing_address=req.billing_address,
         shipping_address=req.shipping_address or req.billing_address,
         state=req.state,
-        state_code=req.state_code
+        state_code=req.state_code,
+        notes=req.notes.strip() if req.notes and req.notes.strip() else None
     )
     db.add(customer)
     db.commit()
@@ -147,6 +149,7 @@ async def create_customer(
         shipping_address=customer.shipping_address,
         state=customer.state,
         state_code=customer.state_code,
+        notes=customer.notes,
         is_archived=customer.is_archived,
         created_at=customer.created_at,
         updated_at=customer.updated_at,
@@ -155,6 +158,40 @@ async def create_customer(
         last_order_date=None,
         recent_products=[]
     )
+
+@router.get("/possible-duplicates")
+async def possible_duplicate_customers(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    name: str = Query("", max_length=255),
+    phone: str | None = Query(None, max_length=64),
+    email: str | None = Query(None, max_length=255),
+    gstin: str | None = Query(None, max_length=32),
+):
+    """
+    Existing customers that look like the one being typed on the Create Invoice screen (same
+    name ignoring case and punctuation, same phone, GSTIN or email). Read-only; details that are
+    not valid yet are simply not compared.
+    """
+    from app.services.party_service import (
+        CustomerDraft, PartyValidationError, clean, customer_candidates,
+        normalise_email, normalise_gstin, normalise_phone,
+    )
+
+    def safe(fn, v):
+        try:
+            return fn(v)
+        except PartyValidationError:
+            return None
+
+    draft = CustomerDraft(
+        name=safe(lambda v: clean(v, 255), name) or "",
+        area="",
+        phone=safe(normalise_phone, phone),
+        email=safe(normalise_email, email),
+        gstin=safe(normalise_gstin, gstin),
+    )
+    return {"candidates": customer_candidates(db, draft)}
 
 @router.get("/{customer_id}", response_model=CustomerDetailResponse)
 async def get_customer_details(
@@ -198,6 +235,7 @@ async def get_customer_details(
         shipping_address=customer.shipping_address,
         state=customer.state,
         state_code=customer.state_code,
+        notes=customer.notes,
         is_archived=customer.is_archived,
         created_at=customer.created_at,
         updated_at=customer.updated_at,

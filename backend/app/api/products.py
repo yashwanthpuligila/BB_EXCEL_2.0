@@ -62,6 +62,7 @@ async def list_products(
             unit=p.unit,
             selling_price=p.selling_price,
             tax_rate=p.tax_rate,
+            hsn_code=p.hsn_code,
             is_archived=p.is_archived,
             created_at=p.created_at,
             updated_at=p.updated_at,
@@ -91,7 +92,8 @@ async def create_product(
         description=req.description,
         unit=req.unit.strip().lower(),
         selling_price=req.selling_price,
-        tax_rate=req.tax_rate
+        tax_rate=req.tax_rate,
+        hsn_code=req.hsn_code.strip() if req.hsn_code and req.hsn_code.strip() else None
     )
     db.add(product)
     db.commit()
@@ -107,6 +109,7 @@ async def create_product(
         unit=product.unit,
         selling_price=product.selling_price,
         tax_rate=product.tax_rate,
+        hsn_code=product.hsn_code,
         is_archived=product.is_archived,
         created_at=product.created_at,
         updated_at=product.updated_at,
@@ -141,6 +144,7 @@ async def update_product(
         unit=product.unit,
         selling_price=product.selling_price,
         tax_rate=product.tax_rate,
+        hsn_code=product.hsn_code,
         is_archived=product.is_archived,
         created_at=product.created_at,
         updated_at=product.updated_at,

@@ -7,7 +7,8 @@ import type {
   Invoice,
   DashboardSummary,
   BusinessSettings,
-  CustomerSuggestions
+  CustomerSuggestions,
+  DuplicateCustomerCandidate,
 } from '@/types'
 import type { InvoiceFormLayout } from '@/lib/invoiceForm/layout'
 
@@ -64,6 +65,11 @@ export const customersApi = {
     api.patch<Customer>(`/customers/${id}`, data).then((res) => res.data),
   delete: (id: string) => api.delete(`/customers/${id}`).then((res) => res.data),
   /** Read-only: products this customer often buys, ranked from their invoice history. */
+  /** Existing customers that look like one being typed (same name, phone, GSTIN or email). Read-only. */
+  possibleDuplicates: (params: { name: string; phone?: string; email?: string; gstin?: string }) =>
+    api
+      .get<{ candidates: DuplicateCustomerCandidate[] }>('/customers/possible-duplicates', { params })
+      .then((res) => res.data),
   suggestions: (id: string, limit = 6) =>
     api.get<CustomerSuggestions>(`/customers/${id}/suggestions`, { params: { limit } }).then((res) => res.data),
 }

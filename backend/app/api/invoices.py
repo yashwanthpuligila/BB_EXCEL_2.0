@@ -23,6 +23,7 @@ from app.services.invoice_service import (
 )
 from app.services.pdf_service import generate_invoice_pdf_bytes
 from app.services.invoice_form_service import apply_custom_field_values, custom_field_values_payload
+from app.services.party_service import resolve_invoice_parties
 from app.schemas.invoice import (
     InvoiceCreate,
     InvoiceUpdate,
@@ -150,31 +151,18 @@ async def create_invoice(
     if not req.items:
         raise HTTPException(status_code=400, detail="Cannot create an invoice with zero items.")
 
-    # 1. Resolve Customer
-    customer = None
-    if req.customer_id:
-        customer = db.query(Customer).filter(Customer.id == req.customer_id).first()
-    elif req.shop_name:
-        # Check existing customer by shop_name or name
-        customer = db.query(Customer).filter(
-            func.lower(Customer.name) == req.shop_name.strip().lower()
-        ).first()
-        if not customer:
-            code = generate_customer_code(db)
-            area = req.area.strip() if req.area else "Wholesale"
-            customer = Customer(
-                customer_code=code,
-                name=req.shop_name.strip(),
-                business_name=req.shop_name.strip(),
-                area=area,
-                billing_address=f"Location: {area}",
-                shipping_address=f"Location: {area}",
-                state="Telangana",
-                state_code="36"
-            )
-            db.add(customer)
-            db.flush()
-
+    # 1. Resolve the customer and the catalog products. New ones (typed on the invoice) are
+    #    checked for duplicates and added to this transaction: saved with the invoice or not at all.
+    parties = resolve_invoice_parties(
+        db,
+        customer_id=req.customer_id,
+        shop_name=req.shop_name,
+        area=req.area,
+        customer_details=req.customer_details,
+        create_new_customer=req.create_new_customer,
+        items=req.items,
+    )
+    customer = parties.customer
     if not customer:
         raise HTTPException(status_code=400, detail="Valid customer or shop name is required.")
 
@@ -265,7 +253,10 @@ async def create_invoice(
     db.commit()
     db.refresh(invoice)
 
-    return await get_invoice_details(invoice.id, db, current_user)
+    detail = await get_invoice_details(invoice.id, db, current_user)
+    detail.created_customer = parties.created_customer
+    detail.created_products = parties.created_products
+    return detail
 
 @router.get("/{invoice_id}", response_model=InvoiceDetailResponse)
 async def get_invoice_details(
@@ -344,32 +335,18 @@ async def update_invoice(
     if invoice.status == InvoiceStatus.CANCELLED:
         raise HTTPException(status_code=400, detail="Cannot edit a cancelled invoice.")
 
-    # 1. Resolve Customer if provided
-    customer = None
-    if req.customer_id:
-        customer = db.query(Customer).filter(Customer.id == req.customer_id).first()
-        if not customer:
-            raise HTTPException(status_code=400, detail="Customer not found")
-    elif req.shop_name:
-        customer = db.query(Customer).filter(
-            func.lower(Customer.name) == req.shop_name.strip().lower()
-        ).first()
-        if not customer:
-            code = generate_customer_code(db)
-            area = req.area.strip() if req.area else "Wholesale"
-            customer = Customer(
-                customer_code=code,
-                name=req.shop_name.strip(),
-                business_name=req.shop_name.strip(),
-                area=area,
-                billing_address=f"Location: {area}",
-                shipping_address=f"Location: {area}",
-                state="Telangana",
-                state_code="36"
-            )
-            db.add(customer)
-            db.flush()
-    else:
+    # 1. Resolve the customer (and new catalog products) if provided, as on create
+    parties = resolve_invoice_parties(
+        db,
+        customer_id=req.customer_id,
+        shop_name=req.shop_name,
+        area=req.area,
+        customer_details=req.customer_details,
+        create_new_customer=req.create_new_customer,
+        items=req.items,
+    )
+    customer = parties.customer
+    if customer is None:
         customer = db.query(Customer).filter(Customer.id == invoice.customer_id).first()
 
     if customer:
@@ -476,7 +453,10 @@ async def update_invoice(
     db.commit()
     db.refresh(invoice)
 
-    return await get_invoice_details(invoice.id, db, current_user)
+    detail = await get_invoice_details(invoice.id, db, current_user)
+    detail.created_customer = parties.created_customer
+    detail.created_products = parties.created_products
+    return detail
 
 @router.post("/{invoice_id}/finalize", response_model=InvoiceDetailResponse)
 async def finalize_invoice(

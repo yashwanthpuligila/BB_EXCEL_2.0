@@ -27,6 +27,8 @@ class Product(Base):
     unit: Mapped[str] = mapped_column(String(32), default="pcs", nullable=False)
     selling_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0.00"), nullable=False)
+    # HSN (goods) or SAC (services) code. Added after 1.6.0: app.db.schema_upgrade adds it to older databases
+    hsn_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

@@ -18,14 +18,31 @@ import {
 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { customersApi, productsApi, invoicesApi, invoiceFormApi, settingsApi, type InvoiceFormLayoutResponse } from '@/services/api'
-import type { Customer, InvoiceCustomFieldValue, Product, ProductSuggestion } from '@/types'
+import type { Customer, DuplicateCustomerCandidate, InvoiceCustomFieldValue, PossibleDuplicates, Product, ProductSuggestion } from '@/types'
+import { isAxiosError } from 'axios'
+import { useDebouncedValue, useUnsavedChangesGuard } from '@/hooks/useUiHelpers'
+import { NewCustomerDetails } from '@/components/invoices/NewCustomerDetails'
+import { ProductDetailsFields } from '@/components/invoices/ProductDetailsFields'
+import { DuplicateChoiceDialog, type DuplicateChoices } from '@/components/invoices/DuplicateChoiceDialog'
+import { CompanySetupDialog } from '@/components/invoices/CompanySetupDialog'
+import { LineProductDialog } from '@/components/invoices/LineProductDialog'
+import {
+  customerDetailsErrors,
+  customerDetailsPayload,
+  emptyCustomerDetails,
+  emptyProductDetails,
+  nameKey,
+  productDetailsErrors,
+  productDetailsPayload,
+  type CustomerDetailsDraft,
+  type ProductDetailsDraft,
+} from '@/lib/parties'
 import { cn, formatCurrency } from '@/lib/utils'
 import { getApiErrorMessage } from '@/lib/errors'
 import { Combobox } from '@/components/ui/Combobox'
 import { Modal } from '@/components/ui/Modal'
 import { CustomerSuggestions } from '@/components/invoices/CustomerSuggestions'
 import { ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/States'
-import { useUnsavedChangesGuard } from '@/hooks/useUiHelpers'
 import { useAuth } from '@/hooks/useAuth'
 import { BlockFrame, ZoneDropArea } from '@/components/invoices/form/BlockFrame'
 import { BlockSettingsDialog } from '@/components/invoices/form/BlockSettingsDialog'
@@ -71,6 +88,11 @@ interface LineItem {
   quantity: string
   unit_price: string
   discount: number
+  /** A product typed on the invoice (not in the catalog): saved to Products with the invoice when set */
+  saveToCatalog?: boolean
+  newProduct?: ProductDetailsDraft
+  /** Create it even though a similar product exists (chosen in the duplicate dialog) */
+  createNew?: boolean
 }
 
 type InvoiceType = 'CURRENT' | 'ALL_BILLS'
@@ -106,6 +128,8 @@ interface FormSnapshot {
   extraChargesDesc: string
   extraChargesAmount: string
   customValues: Record<string, string>
+  /** New customer's details (only compared while the customer is new) */
+  customerDetails?: CustomerDetailsDraft
 }
 
 /** Comparable fingerprint of the form, used to detect unsaved changes. */
@@ -117,7 +141,13 @@ const snapshotOf = (f: FormSnapshot) =>
     d: f.invoiceDate,
     n: f.notes.trim(),
     t: f.invoiceType,
-    i: f.items.map((i) => [i.product_name, String(num(i.quantity)), String(num(i.unit_price))]),
+    i: f.items.map((i) => [
+      i.product_name,
+      String(num(i.quantity)),
+      String(num(i.unit_price)),
+      i.saveToCatalog ? JSON.stringify(i.newProduct ?? {}) : '',
+    ]),
+    nc: f.customerDetails ? JSON.stringify(f.customerDetails) : '',
     ed: f.extraChargesDesc.trim(),
     ea: String(num(f.extraChargesAmount) || 0),
     cf: Object.entries(f.customValues)
@@ -223,6 +253,27 @@ export const CreateInvoicePage: React.FC = () => {
 
   /** Custom field values typed or loaded from the invoice (fields not here show their default on new invoices) */
   const [customValues, setCustomValues] = useState<Record<string, string>>({})
+
+  /** A customer typed on the invoice that is not in the database yet: saved with the invoice */
+  const [customerDetails, setCustomerDetails] = useState<CustomerDetailsDraft>(emptyCustomerDetails)
+  const [customerDetailErrors, setCustomerDetailErrors] = useState<Partial<Record<keyof CustomerDetailsDraft, string>>>({})
+  /** The user chose to create a separate customer even though similar ones exist */
+  const [createNewCustomer, setCreateNewCustomer] = useState(false)
+  /** Catalog details for a product typed in "Add products" that is not in the catalog yet */
+  const [newProductDraft, setNewProductDraft] = useState<ProductDetailsDraft>(emptyProductDetails)
+  const [newProductErrors, setNewProductErrors] = useState<Partial<Record<keyof ProductDetailsDraft, string>>>({})
+  const [saveNewProduct, setSaveNewProduct] = useState(true)
+  /** Line whose new-product details are being edited */
+  const [editingLineId, setEditingLineId] = useState<string | null>(null)
+  /** Likely duplicates reported by the server when saving */
+  const [conflicts, setConflicts] = useState<PossibleDuplicates | null>(null)
+  /** Bumped to save again after the duplicate choices or company details were applied */
+  const [resubmitTick, setResubmitTick] = useState(0)
+  const [companyOpen, setCompanyOpen] = useState(false)
+  /** The company dialog was opened by saving an invoice (rather than from the banner) */
+  const [companyFromSave, setCompanyFromSave] = useState(false)
+  /** "Not now" chosen: invoices are saved without asking again on this visit (the banner stays) */
+  const [companySkipped, setCompanySkipped] = useState(false)
   const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
   /** Custom field values saved on the invoice being edited */
   const [storedCustom, setStoredCustom] = useState<InvoiceCustomFieldValue[]>([])
@@ -267,11 +318,60 @@ export const CreateInvoicePage: React.FC = () => {
     queryKey: ['productsAutocomplete'],
     queryFn: () => productsApi.list(),
   })
+  const { data: categories = [] } = useQuery({
+    queryKey: ['productCategories'],
+    queryFn: productsApi.listCategories,
+    staleTime: 60_000,
+  })
+  const { data: setupStatus } = useQuery({ queryKey: ['setupStatus'], queryFn: settingsApi.getSetupStatus })
+  const companyMissing = setupStatus ? !setupStatus.business_details_complete : false
+  const isAdmin = user?.role === 'ADMIN'
+
+  // ---- Existing or new customer / product ------------------------------------------
+  /** Typed name equal to an existing customer's (ignoring case): that customer is used, as the server does */
+  const exactCustomer = useMemo(() => {
+    const t = shopName.trim().toLowerCase()
+    return !selectedCustomerId && t ? (customers.find((c) => c.name.trim().toLowerCase() === t) ?? null) : null
+  }, [customers, shopName, selectedCustomerId])
+  const usedCustomer = selectedCustomerId ? (customers.find((c) => c.id === selectedCustomerId) ?? null) : exactCustomer
+  const isNewCustomer = !selectedCustomerId && !exactCustomer && shopName.trim() !== ''
+
+  // Existing customers that look like the new one (same name, phone, GSTIN or email); read-only lookup
+  const dupQuery = useDebouncedValue(
+    { name: shopName.trim(), phone: customerDetails.phone.trim(), email: customerDetails.email.trim(), gstin: customerDetails.gstin.trim() },
+    400
+  )
+  const { data: dupData } = useQuery({
+    queryKey: ['customerDuplicates', dupQuery],
+    queryFn: () =>
+      customersApi.possibleDuplicates({
+        name: dupQuery.name,
+        phone: dupQuery.phone || undefined,
+        email: dupQuery.email || undefined,
+        gstin: dupQuery.gstin || undefined,
+      }),
+    enabled: isNewCustomer && dupQuery.name.length >= 2,
+    staleTime: 30_000,
+  })
+  const duplicateCandidates: DuplicateCustomerCandidate[] = isNewCustomer ? (dupData?.candidates ?? []) : []
+
+  /** Typed product name equal to a catalog product's (ignoring case): that product is used */
+  const exactProduct = useMemo(() => {
+    const t = productSearch.trim().toLowerCase()
+    return !selectedProduct && t ? (products.find((p) => p.name.trim().toLowerCase() === t) ?? null) : null
+  }, [products, productSearch, selectedProduct])
+  /** Same name apart from spaces and punctuation: probably the same product */
+  const similarProducts = useMemo(() => {
+    const k = nameKey(productSearch)
+    if (!k || selectedProduct || exactProduct) return []
+    return products.filter((p) => nameKey(p.name) === k).slice(0, 3)
+  }, [products, productSearch, selectedProduct, exactProduct])
+  const isNewProduct = productSearch.trim() !== '' && !selectedProduct && !exactProduct
   const showBusinessTerms = layout.blocks.some((b) => b.type === 'terms' && blockOption(b, 'show_business_terms'))
   const { data: businessSettings } = useQuery({
     queryKey: ['businessSettings'],
     queryFn: settingsApi.get,
-    enabled: showBusinessTerms,
+    enabled: showBusinessTerms || companyOpen,
   })
 
   const {
@@ -336,8 +436,9 @@ export const CreateInvoicePage: React.FC = () => {
         extraChargesDesc,
         extraChargesAmount,
         customValues,
+        customerDetails: isNewCustomer ? customerDetails : undefined,
       }),
-    [selectedCustomerId, shopName, area, invoiceDate, notes, invoiceType, items, extraChargesDesc, extraChargesAmount, customValues]
+    [selectedCustomerId, shopName, area, invoiceDate, notes, invoiceType, items, extraChargesDesc, extraChargesAmount, customValues, isNewCustomer, customerDetails]
   )
   // Create mode: the untouched (possibly prefilled) form is the baseline; edit mode: the loaded invoice
   const [baseline, setBaseline] = useState<string | null>(() =>
@@ -459,10 +560,22 @@ export const CreateInvoicePage: React.FC = () => {
     qtyInput?.select()
   }
 
+  /** Problems with a new product's catalog details, including a code another product already has */
+  const checkNewProduct = (d: ProductDetailsDraft, exceptLineId?: string) => {
+    const e = productDetailsErrors(d)
+    const sku = d.sku.trim().replace(/\s+/g, '-').toUpperCase()
+    if (sku && !e.sku) {
+      const owner = products.find((p) => p.sku.toUpperCase() === sku)
+      const onLine = items.find((it) => it.id !== exceptLineId && it.saveToCatalog && it.newProduct?.sku.trim().toUpperCase() === sku)
+      if (owner) e.sku = `Code ${sku} is already used by “${owner.name}”. Leave it empty for an automatic code.`
+      else if (onLine) e.sku = `Code ${sku} is already used by “${onLine.product_name}” on this invoice.`
+    }
+    return e
+  }
+
   const handleAddProduct = () => {
     const name = productSearch.trim()
-    const matched =
-      selectedProduct || products.find((p) => p.name.trim().toLowerCase() === name.toLowerCase()) || null
+    const matched = selectedProduct || exactProduct || null
     const qty = num(quantity)
     const price = unitPrice.trim() !== '' ? num(unitPrice) : matched ? Number(matched.selling_price) : NaN
 
@@ -470,13 +583,23 @@ export const CreateInvoicePage: React.FC = () => {
     if (!name) next.product = 'Enter or choose a product.'
     if (!Number.isFinite(qty) || qty <= 0) next.quantity = 'Must be more than 0.'
     if (!Number.isFinite(price) || price < 0) next.price = 'Enter a price of 0 or more.'
+    const detailErrors = !matched && saveNewProduct ? checkNewProduct(newProductDraft) : {}
+    setNewProductErrors(detailErrors)
     setErrors((e) => ({ ...e, product: next.product, quantity: next.quantity, price: next.price }))
-    if (next.product || next.quantity || next.price) {
-      const firstId = next.product ? ids.product : next.quantity ? ids.qty : ids.price
-      document.getElementById(firstId)?.focus()
+    if (next.product || next.quantity || next.price || Object.keys(detailErrors).length) {
+      const firstDetail = Object.keys(detailErrors)[0]
+      if (next.product || next.quantity || next.price) {
+        const firstId = next.product ? ids.product : next.quantity ? ids.qty : ids.price
+        document.getElementById(firstId)?.focus()
+      } else if (firstDetail) {
+        // after the error has rendered
+        window.setTimeout(() => document.querySelector<HTMLElement>('[data-new-product-details] [aria-invalid="true"]')?.focus(), 0)
+      }
       return
     }
 
+    // the same new product already on this invoice: reuse its catalog details
+    const sameNew = !matched ? items.find((it) => it.saveToCatalog && nameKey(it.product_name) === nameKey(name)) : undefined
     const item: LineItem = {
       id: newId(),
       product_id: matched?.id,
@@ -485,6 +608,9 @@ export const CreateInvoicePage: React.FC = () => {
       quantity: String(qty),
       unit_price: String(price),
       discount: 0,
+      ...(!matched && saveNewProduct
+        ? { saveToCatalog: true, newProduct: sameNew?.newProduct ?? { ...newProductDraft } }
+        : {}),
     }
     setItems((prev) => [...prev, item])
     setErrors((e) => ({ ...e, items: undefined }))
@@ -492,7 +618,12 @@ export const CreateInvoicePage: React.FC = () => {
     setSelectedProduct(null)
     setQuantity('1')
     setUnitPrice('')
-    setAnnouncement(`Added ${item.product_name}. ${items.length + 1} products on this invoice.`)
+    setNewProductDraft(emptyProductDetails())
+    setNewProductErrors({})
+    setSaveNewProduct(true)
+    setAnnouncement(
+      `Added ${item.product_name}${item.saveToCatalog ? ', a new product that will be saved to Products' : ''}. ${items.length + 1} products on this invoice.`
+    )
     productInputRef.current?.focus()
   }
 
@@ -557,6 +688,12 @@ export const CreateInvoicePage: React.FC = () => {
     setInvoiceDate(todayIso())
     setCustomValues({})
     setCustomErrors({})
+    setCustomerDetails(emptyCustomerDetails())
+    setCustomerDetailErrors({})
+    setCreateNewCustomer(false)
+    setNewProductDraft(emptyProductDetails())
+    setNewProductErrors({})
+    setSaveNewProduct(true)
     setErrors({})
     setBaseline(
       snapshotOf({
@@ -575,6 +712,15 @@ export const CreateInvoicePage: React.FC = () => {
   }
 
   // ---- Save ---------------------------------------------------------------------
+  /** HTTP 409 "possible_duplicates": let the user choose existing or new records, then save again */
+  const showDuplicateChoice = (err: unknown) => {
+    if (!isAxiosError(err) || err.response?.status !== 409) return false
+    const detail = (err.response.data as { detail?: PossibleDuplicates } | undefined)?.detail
+    if (!detail || detail.code !== 'possible_duplicates') return false
+    setConflicts(detail)
+    return true
+  }
+
   const onSaved = (data: any, verb: string) => {
     queryClient.invalidateQueries({ queryKey: ['invoices'] })
     queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
@@ -582,7 +728,28 @@ export const CreateInvoicePage: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['customerSuggestions'] })
     queryClient.invalidateQueries({ queryKey: ['invoiceDetails'] })
     queryClient.invalidateQueries({ queryKey: ['invoiceToEdit', editId] })
-    toast.success(`Invoice ${data.invoice_number} ${verb}.`)
+    // records saved together with the invoice
+    queryClient.invalidateQueries({ queryKey: ['customersAutocomplete'] })
+    queryClient.invalidateQueries({ queryKey: ['productsAutocomplete'] })
+    queryClient.invalidateQueries({ queryKey: ['products'] })
+    queryClient.invalidateQueries({ queryKey: ['productCategories'] })
+    queryClient.invalidateQueries({ queryKey: ['setupStatus'] })
+    const created: string[] = []
+    if (data.created_customer) created.push(`new customer “${data.created_customer}”`)
+    const newProducts: string[] = data.created_products ?? []
+    if (newProducts.length === 1) created.push(`new product “${newProducts[0]}”`)
+    else if (newProducts.length > 1) created.push(`${newProducts.length} new products`)
+    if (created.length) {
+      toast.success(`Invoice ${data.invoice_number} ${verb}.`, {
+        description: `Also saved: ${created.join(' and ')}. You'll find ${
+          (data.created_customer ? 1 : 0) + newProducts.length > 1 ? 'them' : 'it'
+        } on the ${
+          data.created_customer && newProducts.length ? 'Customers and Products pages' : data.created_customer ? 'Customers page' : 'Products page'
+        }.`,
+      })
+    } else {
+      toast.success(`Invoice ${data.invoice_number} ${verb}.`)
+    }
     allowNavigation()
     navigate('/invoices')
   }
@@ -591,6 +758,7 @@ export const CreateInvoicePage: React.FC = () => {
     mutationFn: invoicesApi.create,
     onSuccess: (data: any) => onSaved(data, 'created'),
     onError: (err) => {
+      if (showDuplicateChoice(err)) return
       toast.error(getApiErrorMessage(err, 'Could not create the invoice.'))
       // the form may have changed meanwhile (e.g. an administrator added a required field)
       queryClient.invalidateQueries({ queryKey: LAYOUT_QUERY_KEY })
@@ -600,6 +768,7 @@ export const CreateInvoicePage: React.FC = () => {
     mutationFn: (payload: any) => invoicesApi.update(editId, payload),
     onSuccess: (data: any) => onSaved(data, 'updated'),
     onError: (err) => {
+      if (showDuplicateChoice(err)) return
       toast.error(getApiErrorMessage(err, 'Could not save the invoice.'))
       // the form may have changed meanwhile (e.g. an administrator added a required field)
       queryClient.invalidateQueries({ queryKey: LAYOUT_QUERY_KEY })
@@ -619,6 +788,13 @@ export const CreateInvoicePage: React.FC = () => {
   const handleSubmitInvoice = () => {
     if (isSubmitting || isCancelled || customising) return
 
+    // Company details are printed on every invoice: an administrator enters them once, first
+    if (companyMissing && isAdmin && !isEditMode && !companySkipped) {
+      setCompanyFromSave(true)
+      setCompanyOpen(true)
+      return
+    }
+
     const next: FormErrors = {}
     if (!shopName.trim()) next.shopName = 'Enter or choose the customer’s shop name.'
     if (items.length === 0) next.items = 'Add at least one product.'
@@ -629,7 +805,16 @@ export const CreateInvoicePage: React.FC = () => {
       if (!Number.isFinite(q) || q <= 0) lines[it.id] = 'Quantity must be more than 0.'
       else if (!Number.isFinite(p) || p < 0) lines[it.id] = 'Price must be 0 or more.'
     }
+    for (const it of items) {
+      if (!lines[it.id] && it.saveToCatalog && it.newProduct) {
+        const e = productDetailsErrors(it.newProduct)
+        const first = Object.values(e)[0]
+        if (first) lines[it.id] = `${first} Use “Details” to fix it.`
+      }
+    }
     if (Object.keys(lines).length) next.lines = lines
+    const cdErrors = isNewCustomer ? customerDetailsErrors(customerDetails) : {}
+    setCustomerDetailErrors(cdErrors)
     if (extraChargesAmount.trim() && (!Number.isFinite(num(extraChargesAmount)) || num(extraChargesAmount) < 0)) {
       next.extraCharges = 'Enter an amount of 0 or more.'
     }
@@ -649,13 +834,18 @@ export const CreateInvoicePage: React.FC = () => {
     setCustomErrors(cErrors)
     const firstCustomError = fieldsShown.find((f) => cErrors[f.key])
 
-    if (next.shopName || next.items || next.lines || next.extraCharges || firstCustomError) {
+    const firstCustomerDetailError = Object.keys(cdErrors)[0]
+    if (next.shopName || firstCustomerDetailError || next.items || next.lines || next.extraCharges || firstCustomError) {
       toast.error('Please fix the highlighted fields.')
       const reveal: BlockType[] = []
-      if (next.shopName) reveal.push('customer')
+      if (next.shopName || firstCustomerDetailError) reveal.push('customer')
       if (next.items) reveal.push('add_product', 'line_items')
       if (next.lines) reveal.push('line_items')
       revealBlocks(reveal)
+      if (firstCustomerDetailError && !next.shopName) {
+        window.setTimeout(() => document.querySelector<HTMLElement>('[data-new-customer] [aria-invalid="true"]')?.focus(), 0)
+        return
+      }
       const target = next.shopName
         ? ids.shop
         : next.items
@@ -671,8 +861,12 @@ export const CreateInvoicePage: React.FC = () => {
     }
 
     const payload = {
-      customer_id: selectedCustomerId || undefined,
+      customer_id: selectedCustomerId || exactCustomer?.id || undefined,
       shop_name: shopName.trim(),
+      // a new customer is saved with its details, together with the invoice
+      ...(isNewCustomer
+        ? { customer_details: customerDetailsPayload(customerDetails), create_new_customer: createNewCustomer || undefined }
+        : {}),
       area: area.trim() || 'Wholesale',
       invoice_type: invoiceType,
       invoice_date: invoiceDate || undefined,
@@ -685,6 +879,13 @@ export const CreateInvoicePage: React.FC = () => {
         unit_price: num(it.unit_price),
         discount: it.discount || 0,
         tax_rate: 0,
+        ...(!it.product_id && it.saveToCatalog
+          ? {
+              save_to_catalog: true,
+              product_details: productDetailsPayload(it.newProduct ?? emptyProductDetails()),
+              create_new_product: it.createNew || undefined,
+            }
+          : {}),
       })),
       extra_charges: extraCharges,
       extra_charges_description: extraChargesDesc.trim() || undefined,
@@ -694,6 +895,63 @@ export const CreateInvoicePage: React.FC = () => {
 
     if (isEditMode) updateInvoiceMutation.mutate(payload)
     else createInvoiceMutation.mutate(payload)
+  }
+
+  /** Apply the choices from the duplicate dialog, then save again */
+  const applyDuplicateChoices = (choices: DuplicateChoices) => {
+    if (!conflicts) return
+    if (conflicts.customer && choices.customer) {
+      if (choices.customer === 'new') setCreateNewCustomer(true)
+      else {
+        const c = conflicts.customer.candidates.find((x) => x.id === choices.customer)
+        if (c) {
+          setSelectedCustomerId(c.id)
+          setShopName(c.name)
+          setArea(c.area)
+          setCreateNewCustomer(false)
+        }
+      }
+    }
+    setItems((prev) =>
+      prev.map((it, index) => {
+        const conflict = conflicts.products.find((p) => p.line === index)
+        const choice = choices.products[index]
+        if (!conflict || !choice) return it
+        if (choice === 'new') {
+          const skuTaken = conflict.candidates.some((c) => c.reasons.some((r) => r.includes('SKU')))
+          return {
+            ...it,
+            createNew: true,
+            newProduct: skuTaken && it.newProduct ? { ...it.newProduct, sku: '' } : it.newProduct,
+          }
+        }
+        const p = conflict.candidates.find((c) => c.id === choice)
+        if (!p) return it
+        // the existing product, with its saved values
+        return {
+          ...it,
+          product_id: p.id,
+          product_name: p.name,
+          sku: p.sku,
+          unit_price: String(Number(p.selling_price)),
+          saveToCatalog: false,
+          newProduct: undefined,
+          createNew: false,
+        }
+      })
+    )
+    setConflicts(null)
+    setResubmitTick((n) => n + 1)
+  }
+
+  /** Use an existing customer suggested while typing a new one */
+  const useExistingCustomer = (c: DuplicateCustomerCandidate) => {
+    setSelectedCustomerId(c.id)
+    setShopName(c.name)
+    setArea(c.area)
+    setCreateNewCustomer(false)
+    setErrors((e) => ({ ...e, shopName: undefined }))
+    setAnnouncement(`Existing customer ${c.name} selected.`)
   }
 
   // ---- Customise form -----------------------------------------------------------
@@ -874,6 +1132,10 @@ export const CreateInvoicePage: React.FC = () => {
     saveLayoutRef.current = handleSaveLayout
     customisingRef.current = customising
   })
+  // Save again after the duplicate choices (or company details) were applied to the form
+  useEffect(() => {
+    if (resubmitTick > 0) submitRef.current()
+  }, [resubmitTick])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) {
@@ -964,13 +1226,21 @@ export const CreateInvoicePage: React.FC = () => {
                 suppressList={Boolean(selectedCustomerId)}
                 noMatchText={(t) => (
                   <>
-                    No match. <strong className="text-ink">{t}</strong> will be added as a new customer.
+                    Not in your customers yet. <strong className="text-ink">{t}</strong> will be saved as a new customer with this invoice.
                   </>
                 )}
                 placeholder="e.g. Vinayaka Sanitary"
                 disabled={locked}
                 error={errors.shopName}
-                hint={selectedCustomerId ? 'Existing customer selected.' : undefined}
+                hint={
+                  selectedCustomerId
+                    ? 'Existing customer selected.'
+                    : exactCustomer
+                      ? 'Existing customer: this saved customer will be used.'
+                      : isNewCustomer
+                        ? 'New customer: saved when you create the invoice.'
+                        : undefined
+                }
               />
 
               {blockOption(block, 'show_area') && (
@@ -1008,6 +1278,36 @@ export const CreateInvoicePage: React.FC = () => {
 
               {blockOption(block, 'show_notes') && !notesBlockShown && notesInput(ids.notes)}
             </div>
+
+            {usedCustomer && (
+              <p className="mt-3 text-[12px] text-ink-secondary flex flex-wrap gap-x-3 gap-y-1" aria-label="Saved customer details">
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-success-soft text-success-ink border border-success-line">
+                  Existing customer
+                </span>
+                {usedCustomer.phone && <span>Phone {usedCustomer.phone}</span>}
+                {usedCustomer.gstin && <span>GSTIN {usedCustomer.gstin}</span>}
+                <span>{usedCustomer.state}</span>
+              </p>
+            )}
+
+            {isNewCustomer && !isCancelled && (
+              <div data-new-customer>
+                <NewCustomerDetails
+                  shopName={shopName}
+                  value={customerDetails}
+                  onChange={(next) => {
+                    setCustomerDetails(next)
+                    if (Object.keys(customerDetailErrors).length) setCustomerDetailErrors(customerDetailsErrors(next))
+                  }}
+                  errors={customerDetailErrors}
+                  candidates={duplicateCandidates}
+                  onUseExisting={useExistingCustomer}
+                  keepSeparate={createNewCustomer}
+                  onKeepSeparate={setCreateNewCustomer}
+                  disabled={locked}
+                />
+              </div>
+            )}
           </BlockCard>
         )
 
@@ -1072,7 +1372,7 @@ export const CreateInvoicePage: React.FC = () => {
                     </>
                   )}
                   suppressList={Boolean(selectedProduct)}
-                  noMatchText={() => 'Not in the catalog. It will be added to this invoice as typed.'}
+                  noMatchText={() => 'Not in your products yet. Fill in its details below to save it with this invoice.'}
                   placeholder="Search by product name"
                   disabled={locked}
                   error={errors.product}
@@ -1143,6 +1443,61 @@ export const CreateInvoicePage: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {(selectedProduct || exactProduct) && (
+              <p className="mt-2 text-[12px] text-ink-secondary">
+                <span className="px-2 py-0.5 mr-2 rounded-full text-[10.5px] font-semibold bg-success-soft text-success-ink border border-success-line">
+                  Existing product
+                </span>
+                {(selectedProduct || exactProduct)!.sku} · {formatCurrency((selectedProduct || exactProduct)!.selling_price)} per{' '}
+                {(selectedProduct || exactProduct)!.unit}
+              </p>
+            )}
+
+            {isNewProduct && !locked && (
+              <div data-new-product-details className="mt-4 rounded-[14px] border border-primary/30 bg-primary-soft/40 p-4 flex flex-col gap-3">
+                {similarProducts.length > 0 && (
+                  <div role="status" className="rounded-[12px] border border-warning-line bg-warning-soft p-3 text-[12.5px] text-warning-ink flex flex-col gap-1.5">
+                    <span className="font-semibold">A product with almost the same name is already saved:</span>
+                    {similarProducts.map((p) => (
+                      <span key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong>{p.name}</strong> · {p.sku} · {formatCurrency(p.selling_price)}
+                        </span>
+                        <button type="button" className="btn-secondary btn-sm" onClick={() => handleSelectProduct(p)}>
+                          Use this product
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <label className="flex items-start gap-2.5 text-[13px] text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 w-4 h-4 accent-primary"
+                    checked={saveNewProduct}
+                    onChange={(e) => setSaveNewProduct(e.target.checked)}
+                  />
+                  <span>
+                    <span className="font-semibold">Save “{productSearch.trim()}” to Products</span>
+                    <span className="block text-[11.5px] text-ink-muted">
+                      New product: added to your catalog when you create the invoice, so next time it fills in by itself. Untick for a one-off item.
+                    </span>
+                  </span>
+                </label>
+                {saveNewProduct && (
+                  <ProductDetailsFields
+                    value={newProductDraft}
+                    onChange={(next) => {
+                      setNewProductDraft(next)
+                      if (Object.keys(newProductErrors).length) setNewProductErrors(checkNewProduct(next))
+                    }}
+                    errors={newProductErrors}
+                    categories={categories}
+                  />
+                )}
+              </div>
+            )}
           </BlockCard>
         )
 
@@ -1204,6 +1559,29 @@ export const CreateInvoicePage: React.FC = () => {
                             <td className="py-2.5 px-3 font-semibold text-ink">
                               {it.product_name}
                               {showSku && it.sku && <span className="block text-[10.5px] text-ink-muted font-normal">{it.sku}</span>}
+                              {!it.product_id && (
+                                <span className="mt-1 flex flex-wrap items-center gap-1.5 font-normal">
+                                  {it.saveToCatalog ? (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-primary-soft text-primary-ink border border-primary/20">
+                                      New · saved to Products
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-surface-sunken text-ink-muted border border-line">
+                                      Not in Products
+                                    </span>
+                                  )}
+                                  {!locked && (
+                                    <button
+                                      type="button"
+                                      className="text-[11px] font-semibold text-primary-ink underline-offset-2 hover:underline"
+                                      onClick={() => setEditingLineId(it.id)}
+                                      aria-label={`Product details for ${it.product_name}`}
+                                    >
+                                      {it.saveToCatalog ? 'Details' : 'Save to Products'}
+                                    </button>
+                                  )}
+                                </span>
+                              )}
                               {lineError && (
                                 <span id={`line-err-${it.id}`} className="block field-error">
                                   {lineError}
@@ -1706,6 +2084,30 @@ export const CreateInvoicePage: React.FC = () => {
         }
       />
 
+      {companyMissing && !isEditMode && !customising && (
+        <div role="status" className="rounded-[14px] border border-warning-line bg-warning-soft p-4 flex flex-wrap items-center gap-3 text-warning-ink">
+          <Building2 className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+          <p className="text-[13px] flex-1 min-w-[16rem]">
+            <strong className="font-semibold">Your company details are missing.</strong>{' '}
+            {isAdmin
+              ? 'They are printed on every invoice as the seller. Enter them once; you will be asked when you create your first invoice.'
+              : 'They are printed on every invoice as the seller. Ask your administrator to enter them in Settings → Business.'}
+          </p>
+          {isAdmin && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => {
+                setCompanyFromSave(false)
+                setCompanyOpen(true)
+              }}
+            >
+              Enter company details
+            </button>
+          )}
+        </div>
+      )}
+
       {isCancelled && (
         <div role="status" className="rounded-[14px] border border-danger-line bg-danger-soft p-4 flex items-center gap-3 text-danger-ink">
           <AlertTriangle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
@@ -1970,6 +2372,54 @@ export const CreateInvoicePage: React.FC = () => {
         </>
       )}
       <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
+      {conflicts && (
+        <DuplicateChoiceDialog
+          conflicts={conflicts}
+          busy={isSubmitting}
+          onCancel={() => setConflicts(null)}
+          onConfirm={applyDuplicateChoices}
+        />
+      )}
+      {companyOpen && (
+      <CompanySetupDialog
+        key={businessSettings ? 'loaded' : 'loading'}
+        current={businessSettings}
+        saveLabel={companyFromSave ? 'Save and create invoice' : 'Save company details'}
+        skipLabel={companyFromSave ? 'Not now, create the invoice' : 'Not now'}
+        onClose={() => setCompanyOpen(false)}
+        onSkip={() => {
+          setCompanyOpen(false)
+          // "Not now" while saving: save this invoice anyway (company details stay optional; the banner remains)
+          if (companyFromSave) {
+            setCompanySkipped(true)
+            setResubmitTick((n) => n + 1)
+          }
+        }}
+        onSaved={() => {
+          setCompanyOpen(false)
+          queryClient.setQueryData(['setupStatus'], (old: typeof setupStatus) => (old ? { ...old, business_details_complete: true } : old))
+          if (companyFromSave) setResubmitTick((n) => n + 1)
+        }}
+      />
+      )}
+      {(() => {
+        const line = items.find((it) => it.id === editingLineId)
+        if (!line) return null
+        return (
+          <LineProductDialog
+            key={line.id}
+            productName={line.product_name}
+            save={Boolean(line.saveToCatalog)}
+            details={line.newProduct}
+            categories={categories}
+            validate={(d) => checkNewProduct(d, line.id)}
+            onClose={() => setEditingLineId(null)}
+            onApply={(save, details) => {
+              updateItem(line.id, { saveToCatalog: save, newProduct: save ? details : line.newProduct })
+            }}
+          />
+        )
+      })()}
     </div>
   )
 }

@@ -349,6 +349,28 @@ export const CustomersPage: React.FC = () => {
                 <dt className="text-[11px] text-ink-muted">Email</dt>
                 <dd className="font-semibold text-ink break-all">{selectedCustomer.email || '—'}</dd>
               </div>
+              <div>
+                <dt className="text-[11px] text-ink-muted">GSTIN</dt>
+                <dd className="font-semibold text-ink font-mono">{selectedCustomer.gstin || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-ink-muted">State</dt>
+                <dd className="font-semibold text-ink">
+                  {selectedCustomer.state ? `${selectedCustomer.state} (${selectedCustomer.state_code})` : '—'}
+                </dd>
+              </div>
+              {selectedCustomer.billing_address && (
+                <div className="sm:col-span-2">
+                  <dt className="text-[11px] text-ink-muted">Address</dt>
+                  <dd className="font-semibold text-ink whitespace-pre-line">{selectedCustomer.billing_address}</dd>
+                </div>
+              )}
+              {selectedCustomer.notes && (
+                <div className="sm:col-span-2">
+                  <dt className="text-[11px] text-ink-muted">Notes</dt>
+                  <dd className="font-semibold text-ink whitespace-pre-line">{selectedCustomer.notes}</dd>
+                </div>
+              )}
             </dl>
 
             <div className="pt-4">
@@ -512,7 +534,7 @@ export const CustomersPage: React.FC = () => {
                 onChange={(e) => setNewCustomer({ ...newCustomer, gstin: e.target.value })}
                 placeholder="36ABCDE1234F1Z5"
                 maxLength={15}
-                className="field-input uppercase"
+                className="field-input uppercase placeholder:normal-case"
               />
             </div>
           </div>
