@@ -165,3 +165,31 @@ export interface BusinessSettings {
   invoice_prefix: string
   terms_and_conditions?: string | null
 }
+
+/** A product suggested for a customer from their own invoice history (see backend suggestion_service). */
+export interface ProductSuggestion {
+  product_id: string
+  product_name: string
+  sku?: string | null
+  unit: string
+  category?: string | null
+  /** Decimals arrive as strings from the API */
+  unit_price: number | string
+  suggested_quantity: number | string
+  score: number
+  times_purchased: number
+  last_purchased_on: string
+  days_since_last_purchase: number
+  last_quantity: number | string
+  average_quantity: number | string
+  usual_quantity: number | string
+  /** Short, human-readable explanations, e.g. "Purchased 8 times" */
+  reasons: string[]
+}
+
+export interface CustomerSuggestions {
+  customer_id: string
+  strategy: string
+  invoices_considered: number
+  suggestions: ProductSuggestion[]
+}

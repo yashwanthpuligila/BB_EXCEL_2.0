@@ -28,15 +28,15 @@ import { toast } from 'sonner'
 const PAGE_SIZE = 25
 
 const STATUS_STYLES: Record<string, { label: string; className: string }> = {
-  DRAFT: { label: 'Draft', className: 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB]' },
-  ISSUED: { label: 'Issued', className: 'bg-[#EAF1FF] text-[#1E4DD8] border-[#C7D7FD]' },
-  PARTIALLY_PAID: { label: 'Partly paid', className: 'bg-[#FFF8EC] text-[#92400E] border-[#FCD9A8]' },
-  PAID: { label: 'Paid', className: 'bg-[#ECFDF3] text-[#15803D] border-[#BBF7D0]' },
-  CANCELLED: { label: 'Cancelled', className: 'bg-[#FFF1F3] text-[#BE123C] border-[#FBC4CF]' },
+  DRAFT: { label: 'Draft', className: 'bg-surface-hover text-ink-body border-line-strong' },
+  ISSUED: { label: 'Issued', className: 'bg-primary-soft text-primary-ink border-primary-muted' },
+  PARTIALLY_PAID: { label: 'Partly paid', className: 'bg-warning-soft text-warning-ink border-warning-line' },
+  PAID: { label: 'Paid', className: 'bg-success-soft text-success-ink border-success-line' },
+  CANCELLED: { label: 'Cancelled', className: 'bg-danger-soft text-danger-ink border-danger-line' },
 }
 
 export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
-  const s = STATUS_STYLES[status] || { label: status, className: 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB]' }
+  const s = STATUS_STYLES[status] || { label: status, className: 'bg-surface-hover text-ink-body border-line-strong' }
   return (
     <span className={cn('inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap', s.className)}>
       {s.label}
@@ -60,11 +60,11 @@ const FilterSelect: React.FC<{
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-10 pl-4 pr-9 bg-white border border-[#E2E5EB] hover:border-[#C9CED8] rounded-full text-[12.5px] font-medium text-[#111827] outline-none cursor-pointer appearance-none transition-colors"
+        className="h-10 pl-4 pr-9 bg-surface border border-line-strong hover:border-line-hover rounded-full text-[12.5px] font-medium text-ink outline-none cursor-pointer appearance-none transition-colors"
       >
         {children}
       </select>
-      <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+      <ChevronDown className="w-3.5 h-3.5 text-ink-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
     </div>
   )
 }
@@ -250,8 +250,8 @@ export const InvoicesPage: React.FC = () => {
 
       {/* Filters */}
       <div className="card p-4 flex items-center gap-3 flex-wrap" role="search" aria-label="Filter invoices">
-        <div className="flex-1 min-w-[240px] h-10 px-4 bg-[#F9FAFB] border border-[#E2E5EB] rounded-full flex items-center gap-2.5 focus-within:border-[#2F66F6] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#2F66F6]/10 transition-all">
-          <Search className="w-4 h-4 text-[#6B7280] flex-shrink-0" aria-hidden="true" />
+        <div className="flex-1 min-w-[240px] h-10 px-4 bg-surface-sunken border border-line-strong rounded-full flex items-center gap-2.5 focus-within:border-primary focus-within:bg-surface focus-within:ring-4 focus-within:ring-primary/10 transition-all">
+          <Search className="w-4 h-4 text-ink-muted flex-shrink-0" aria-hidden="true" />
           <label htmlFor={searchId} className="sr-only">
             Search invoices
           </label>
@@ -261,7 +261,7 @@ export const InvoicesPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Invoice no., customer, area or product"
-            className="focus-ring-none w-full text-[12.5px] text-[#111827] placeholder-[#8A919E] bg-transparent outline-none"
+            className="focus-ring-none w-full text-[12.5px] text-ink placeholder-ink-faint bg-transparent outline-none"
           />
           {isFetching && !isLoading && <Spinner className="w-3.5 h-3.5" label="Updating results" />}
         </div>
@@ -309,11 +309,11 @@ export const InvoicesPage: React.FC = () => {
 
       {/* Result summary */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" aria-live="polite">
-        <span className="font-semibold text-[#111827]">
+        <span className="font-semibold text-ink">
           {isLoading ? 'Loading invoices…' : totalCount === 0 ? 'No invoices' : `Showing ${firstRow}–${lastRow} of ${totalCount} ${totalCount === 1 ? 'invoice' : 'invoices'}`}
         </span>
         {!isLoading && totalCount > 0 && (
-          <span className="font-semibold text-[#1E4DD8]">
+          <span className="font-semibold text-primary-ink">
             {hasFilters ? 'Filtered' : 'Total'} revenue: {formatCurrency(totalFilteredRevenue)}
           </span>
         )}
@@ -363,7 +363,7 @@ export const InvoicesPage: React.FC = () => {
                       onChange={() =>
                         setSelectedInvoiceIds(allOnPageSelected ? [] : invoices.map((inv) => inv.id))
                       }
-                      className="w-4 h-4 rounded border-gray-300 text-[#2F66F6] cursor-pointer"
+                      className="w-4 h-4 rounded border-line-hover accent-primary cursor-pointer"
                     />
                   </th>
                   <th scope="col" className="py-3 px-3">Invoice #</th>
@@ -377,7 +377,7 @@ export const InvoicesPage: React.FC = () => {
                   <th scope="col" className="py-3 px-4 text-center">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EEF0F4] text-[12.5px]">
+              <tbody className="divide-y divide-line text-[12.5px]">
                 {isLoading ? (
                   <TableSkeleton columns={10} />
                 ) : (
@@ -385,7 +385,7 @@ export const InvoicesPage: React.FC = () => {
                     const isSelected = selectedInvoiceIds.includes(inv.id)
                     const cancelled = inv.status === 'CANCELLED'
                     return (
-                      <tr key={inv.id} className={cn('table-row-hover', isSelected && 'bg-[#EAF1FF]/50', cancelled && 'text-[#6B7280]')}>
+                      <tr key={inv.id} className={cn('table-row-hover', isSelected && 'bg-primary-soft/50', cancelled && 'text-ink-muted')}>
                         <td className="py-3 px-4">
                           <input
                             type="checkbox"
@@ -396,41 +396,41 @@ export const InvoicesPage: React.FC = () => {
                                 prev.includes(inv.id) ? prev.filter((x) => x !== inv.id) : [...prev, inv.id]
                               )
                             }
-                            className="w-4 h-4 rounded border-gray-300 text-[#2F66F6] cursor-pointer"
+                            className="w-4 h-4 rounded border-line-hover accent-primary cursor-pointer"
                           />
                         </td>
                         <td className="py-3 px-3">
                           <button
                             type="button"
                             onClick={() => setViewInvoice(inv)}
-                            className="font-bold text-[#1E4DD8] hover:underline font-mono cursor-pointer rounded text-left whitespace-nowrap"
+                            className="font-bold text-primary-ink hover:underline font-mono cursor-pointer rounded text-left whitespace-nowrap"
                           >
                             {inv.invoice_number}
                           </button>
                         </td>
                         <td className="py-3 px-4">
-                          <span className={cn('font-semibold', cancelled ? 'text-[#6B7280] line-through' : 'text-[#111827]')}>
+                          <span className={cn('font-semibold', cancelled ? 'text-ink-muted line-through' : 'text-ink')}>
                             {inv.customer_name_snapshot}
                           </span>
                           {inv.customer_area_snapshot && (
-                            <span className="block text-[11px] text-[#6B7280]">{inv.customer_area_snapshot}</span>
+                            <span className="block text-[11px] text-ink-muted">{inv.customer_area_snapshot}</span>
                           )}
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap text-[#111827]">{formatDate(inv.invoice_date)}</td>
-                        <td className="py-3 px-3 whitespace-nowrap text-[#374151]">
+                        <td className="py-3 px-3 whitespace-nowrap text-ink">{formatDate(inv.invoice_date)}</td>
+                        <td className="py-3 px-3 whitespace-nowrap text-ink-body">
                           {inv.invoice_type === 'CURRENT' ? 'Current' : 'All bills'}
                         </td>
                         <td className="py-3 px-3">
                           <StatusBadge status={inv.status} />
                         </td>
-                        <td className="py-3 px-3 text-right text-[#4B5563]">{inv.items_count}</td>
-                        <td className="py-3 px-4 text-right font-bold text-[13px] text-[#111827] font-mono whitespace-nowrap">
+                        <td className="py-3 px-3 text-right text-ink-secondary">{inv.items_count}</td>
+                        <td className="py-3 px-4 text-right font-bold text-[13px] text-ink font-mono whitespace-nowrap">
                           {formatCurrency(inv.grand_total)}
                         </td>
                         <td
                           className={cn(
                             'py-3 px-4 text-right font-mono whitespace-nowrap',
-                            Number(inv.balance_due) > 0 && !cancelled ? 'font-semibold text-[#92400E]' : 'text-[#6B7280]'
+                            Number(inv.balance_due) > 0 && !cancelled ? 'font-semibold text-warning-ink' : 'text-ink-muted'
                           )}
                         >
                           {cancelled ? '—' : formatCurrency(inv.balance_due)}
@@ -493,8 +493,8 @@ export const InvoicesPage: React.FC = () => {
 
         {/* Pagination */}
         {!isError && totalCount > PAGE_SIZE && (
-          <nav aria-label="Invoice pages" className="flex items-center justify-between gap-3 px-4 py-3 border-t border-[#EEF0F4] bg-[#FAFBFC]">
-            <span className="text-[12px] text-[#4B5563]">
+          <nav aria-label="Invoice pages" className="flex items-center justify-between gap-3 px-4 py-3 border-t border-line bg-surface-muted">
+            <span className="text-[12px] text-ink-secondary">
               Page {page} of {pageCount}
             </span>
             <div className="flex items-center gap-2">
@@ -518,10 +518,10 @@ export const InvoicesPage: React.FC = () => {
           aria-label="Bulk actions"
           className="fixed bottom-6 left-1/2 -translate-x-1/2 glass-dropdown rounded-full px-5 py-2.5 shadow-float flex items-center gap-3 z-40 animate-fade-up max-w-[calc(100vw-32px)] flex-wrap justify-center"
         >
-          <span className="text-[13px] font-bold text-[#111827]">
+          <span className="text-[13px] font-bold text-ink">
             {selectedInvoiceIds.length} selected
           </span>
-          <span className="h-4 w-px bg-[#E2E5EB]" aria-hidden="true"></span>
+          <span className="h-4 w-px bg-surface-strong" aria-hidden="true"></span>
           <button
             type="button"
             onClick={() => {
@@ -549,7 +549,7 @@ export const InvoicesPage: React.FC = () => {
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             {bulkDeleteMutation.isPending ? 'Removing…' : 'Remove'}
           </button>
-          <button type="button" onClick={() => setSelectedInvoiceIds([])} className="text-[12px] font-semibold text-[#4B5563] hover:text-[#111827] px-2 rounded">
+          <button type="button" onClick={() => setSelectedInvoiceIds([])} className="text-[12px] font-semibold text-ink-secondary hover:text-ink px-2 rounded">
             Clear selection
           </button>
         </div>
@@ -604,25 +604,25 @@ export const InvoicesPage: React.FC = () => {
       >
         {viewInvoice && (
           <div className="space-y-4">
-            <dl className="border border-[#E2E8F0] rounded-[14px] bg-[#F8FAFC] p-4 grid grid-cols-1 sm:grid-cols-2 gap-y-3 gap-x-6 text-[12.5px]">
+            <dl className="border border-line rounded-[14px] bg-surface-muted p-4 grid grid-cols-1 sm:grid-cols-2 gap-y-3 gap-x-6 text-[12.5px]">
               <div>
-                <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#5B6472]">Bill to</dt>
-                <dd className="font-bold text-[#0F172A] text-[13.5px]">{viewInvoice.customer_name_snapshot}</dd>
-                {viewInvoice.customer_area_snapshot && <dd className="text-[#4B5563]">{viewInvoice.customer_area_snapshot}</dd>}
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Bill to</dt>
+                <dd className="font-bold text-ink text-[13.5px]">{viewInvoice.customer_name_snapshot}</dd>
+                {viewInvoice.customer_area_snapshot && <dd className="text-ink-secondary">{viewInvoice.customer_area_snapshot}</dd>}
               </div>
               <div>
-                <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#5B6472]">Invoice type</dt>
-                <dd className="font-semibold text-[#0F172A]">
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Invoice type</dt>
+                <dd className="font-semibold text-ink">
                   {viewInvoice.invoice_type === 'CURRENT' ? 'Current bill only' : 'All bills (with history)'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#5B6472]">Paid</dt>
-                <dd className="font-semibold text-[#15803D] font-mono">{formatCurrency(viewInvoice.amount_paid)}</dd>
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Paid</dt>
+                <dd className="font-semibold text-success-ink font-mono">{formatCurrency(viewInvoice.amount_paid)}</dd>
               </div>
               <div>
-                <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#5B6472]">Balance due</dt>
-                <dd className="font-semibold text-[#0F172A] font-mono">
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Balance due</dt>
+                <dd className="font-semibold text-ink font-mono">
                   {viewInvoice.status === 'CANCELLED' ? '—' : formatCurrency(viewInvoice.balance_due)}
                 </dd>
               </div>
@@ -631,7 +631,7 @@ export const InvoicesPage: React.FC = () => {
             {isDetailsLoading ? (
               <LoadingState label="Loading line items…" className="py-8" />
             ) : (
-              <div className="border border-[#E2E8F0] rounded-[14px] overflow-x-auto">
+              <div className="border border-line rounded-[14px] overflow-x-auto">
                 <table className="w-full text-left text-[12.5px] min-w-[520px]">
                   <caption className="sr-only">Line items</caption>
                   <thead className="table-head">
@@ -643,17 +643,17 @@ export const InvoicesPage: React.FC = () => {
                       <th scope="col" className="py-2.5 px-4 text-right w-32">Amount</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F1F5F9]">
+                  <tbody className="divide-y divide-line">
                     {(fullInvoiceData?.items || []).map((it: any, idx: number) => {
                       const qty = Number(it.quantity || 0)
                       const unit = Number(it.unit_price || 0)
                       return (
                         <tr key={it.id || idx}>
-                          <td className="py-2.5 px-3.5 text-center text-[#5B6472]">{idx + 1}</td>
-                          <td className="py-2.5 px-4 font-semibold text-[#0F172A]">{it.product_name_snapshot}</td>
-                          <td className="py-2.5 px-3 text-right text-[#334155]">{qty}</td>
-                          <td className="py-2.5 px-4 text-right text-[#334155] font-mono">{formatCurrency(unit)}</td>
-                          <td className="py-2.5 px-4 text-right font-bold text-[#0F172A] font-mono">
+                          <td className="py-2.5 px-3.5 text-center text-ink-muted">{idx + 1}</td>
+                          <td className="py-2.5 px-4 font-semibold text-ink">{it.product_name_snapshot}</td>
+                          <td className="py-2.5 px-3 text-right text-ink-body">{qty}</td>
+                          <td className="py-2.5 px-4 text-right text-ink-body font-mono">{formatCurrency(unit)}</td>
+                          <td className="py-2.5 px-4 text-right font-bold text-ink font-mono">
                             {formatCurrency(it.line_total ?? qty * unit)}
                           </td>
                         </tr>
@@ -662,17 +662,17 @@ export const InvoicesPage: React.FC = () => {
                   </tbody>
                   <tfoot>
                     {Number(fullInvoiceData?.extra_charges) > 0 && (
-                      <tr className="border-t border-[#E2E8F0] text-[12.5px]">
-                        <td colSpan={4} className="py-2.5 px-4 text-right text-[#4B5563]">
+                      <tr className="border-t border-line text-[12.5px]">
+                        <td colSpan={4} className="py-2.5 px-4 text-right text-ink-secondary">
                           {fullInvoiceData?.extra_charges_description || 'Extra charges'}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-semibold font-mono text-[#0F172A]">
+                        <td className="py-2.5 px-4 text-right font-semibold font-mono text-ink">
                           {formatCurrency(fullInvoiceData?.extra_charges)}
                         </td>
                       </tr>
                     )}
-                    <tr className="bg-[#0F172A] text-white">
-                      <td colSpan={4} className="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-[#CBD5E1]">
+                    <tr className="bg-surface-emphasis text-ink-inverse">
+                      <td colSpan={4} className="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-ink-inverse/75">
                         Grand total
                       </td>
                       <td className="py-3 px-4 text-right text-[16px] font-extrabold font-mono">
@@ -684,9 +684,9 @@ export const InvoicesPage: React.FC = () => {
               </div>
             )}
 
-            <div className="border border-[#DDD6FE] bg-[#FAF5FF] rounded-[14px] p-4">
-              <span className="text-[11px] font-bold text-[#6D28D9] uppercase tracking-wider block mb-1">Amount in words</span>
-              <span className="text-[13px] font-bold text-[#1E1B4B] leading-snug">{amountToWordsINR(viewInvoice.grand_total)}</span>
+            <div className="border border-accent-line bg-accent-soft rounded-[14px] p-4">
+              <span className="text-[11px] font-bold text-accent-ink uppercase tracking-wider block mb-1">Amount in words</span>
+              <span className="text-[13px] font-bold text-accent-ink leading-snug">{amountToWordsINR(viewInvoice.grand_total)}</span>
             </div>
           </div>
         )}
@@ -721,14 +721,14 @@ export const InvoicesPage: React.FC = () => {
             }}
             className="flex flex-col gap-4"
           >
-            <dl className="rounded-[12px] bg-[#F9FAFB] border border-[#EEF0F4] p-3 text-[13px] flex flex-col gap-1">
-              <div className="flex justify-between text-[#4B5563]">
+            <dl className="rounded-[12px] bg-surface-sunken border border-line p-3 text-[13px] flex flex-col gap-1">
+              <div className="flex justify-between text-ink-secondary">
                 <dt>Invoice total</dt>
-                <dd className="font-semibold text-[#111827] font-mono">{formatCurrency(paymentModalInvoice.grand_total)}</dd>
+                <dd className="font-semibold text-ink font-mono">{formatCurrency(paymentModalInvoice.grand_total)}</dd>
               </div>
-              <div className="flex justify-between text-[#4B5563]">
+              <div className="flex justify-between text-ink-secondary">
                 <dt>Balance due</dt>
-                <dd className="font-bold text-[#1E4DD8] font-mono">{formatCurrency(paymentModalInvoice.balance_due)}</dd>
+                <dd className="font-bold text-primary-ink font-mono">{formatCurrency(paymentModalInvoice.balance_due)}</dd>
               </div>
             </dl>
 

@@ -3,6 +3,7 @@ import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { AuthProvider, useAuth } from '@/hooks/useAuth'
+import { ThemeProvider, useTheme } from '@/hooks/useTheme'
 import { AppLayout } from '@/components/layout/AppLayout'
 
 import { LoginPage } from '@/pages/Login/LoginPage'
@@ -28,10 +29,10 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#E9EBF0] flex items-center justify-center" role="status" aria-live="polite">
+      <div className="min-h-screen bg-canvas flex items-center justify-center" role="status" aria-live="polite">
         <div className="flex flex-col items-center gap-3">
-          <div aria-hidden="true" className="w-10 h-10 border-4 border-[#2F66F6] border-t-transparent rounded-full animate-spin"></div>
-          <span className="text-[13px] font-semibold text-[#111827]">
+          <div aria-hidden="true" className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+          <span className="text-[13px] font-semibold text-ink">
             Loading Sri Laxmi Gayatri Traders ERP…
           </span>
         </div>
@@ -69,14 +70,22 @@ const router = createBrowserRouter([
   { path: '*', element: <Navigate to="/dashboard" replace /> },
 ])
 
+/** Toasts follow the active light/dark theme. */
+const ThemedToaster: React.FC = () => {
+  const { resolvedTheme } = useTheme()
+  return <Toaster position="top-right" richColors closeButton theme={resolvedTheme} />
+}
+
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <Toaster position="top-right" richColors closeButton />
-        <RouterProvider router={router} />
-      </AuthProvider>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <ThemedToaster />
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   )
 }
 

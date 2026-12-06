@@ -6,7 +6,8 @@ import type {
   ProductCategory,
   Invoice,
   DashboardSummary,
-  BusinessSettings
+  BusinessSettings,
+  CustomerSuggestions
 } from '@/types'
 
 export const api = axios.create({
@@ -61,6 +62,9 @@ export const customersApi = {
   update: (id: string, data: Partial<Customer>) =>
     api.patch<Customer>(`/customers/${id}`, data).then((res) => res.data),
   delete: (id: string) => api.delete(`/customers/${id}`).then((res) => res.data),
+  /** Read-only: products this customer often buys, ranked from their invoice history. */
+  suggestions: (id: string, limit = 6) =>
+    api.get<CustomerSuggestions>(`/customers/${id}/suggestions`, { params: { limit } }).then((res) => res.data),
 }
 
 // Products API

@@ -4,9 +4,147 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ------------------------------------------------------------------ */
+/* Design tokens                                                        */
+/* Colours are "R G B" channels, used via the Tailwind colours in       */
+/* tailwind.config.js (e.g. bg-surface, text-ink-muted, border-line).   */
+/* The theme class (.dark) is set on <html> by useTheme / index.html.   */
+/* ------------------------------------------------------------------ */
+@layer base {
+  :root {
+    color-scheme: light;
+
+    --canvas: 233 235 240;
+    --overlay: 15 23 42;
+
+    --surface: 255 255 255;
+    --surface-raised: 255 255 255;
+    --surface-muted: 247 248 250;
+    --surface-sunken: 249 250 251;
+    --surface-hover: 243 245 248;
+    --surface-strong: 238 240 244;
+    --surface-emphasis: 15 23 42;
+
+    --line: 238 240 244;
+    --line-strong: 226 229 235;
+    --line-hover: 201 206 216;
+
+    --ink: 17 24 39;
+    --ink-body: 55 65 81;
+    --ink-secondary: 75 85 99;
+    --ink-muted: 107 114 128;
+    --ink-faint: 138 145 158;
+    --ink-inverse: 255 255 255;
+
+    --primary: 47 102 246;
+    --primary-hover: 37 84 212;
+    --primary-active: 27 68 184;
+    --primary-ink: 30 77 216;
+    --primary-accent: 47 102 246;
+    --primary-soft: 234 241 255;
+    --primary-soft-strong: 220 231 255;
+    --primary-muted: 164 191 253;
+
+    --success: 22 163 74;
+    --success-ink: 21 128 61;
+    --success-soft: 230 246 236;
+    --success-line: 187 247 208;
+
+    --warning: 245 158 11;
+    --warning-ink: 124 74 3;
+    --warning-soft: 255 248 236;
+    --warning-line: 252 217 168;
+
+    --danger: 225 29 72;
+    --danger-ink: 190 18 60;
+    --danger-soft: 255 241 243;
+    --danger-line: 251 196 207;
+
+    --accent: 99 102 241;
+    --accent-ink: 79 70 229;
+    --accent-soft: 238 242 255;
+    --accent-line: 221 214 254;
+
+    --brand-gradient: linear-gradient(135deg, #1b2559 0%, #2f66f6 100%);
+    --shadow-card: 0 1px 3px 0 rgb(0 0 0 / 0.04), 0 1px 2px 0 rgb(0 0 0 / 0.02);
+    --shadow-elevate: 0 8px 24px -4px rgb(17 24 39 / 0.06), 0 2px 6px -1px rgb(17 24 39 / 0.04);
+    --shadow-popover: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+    --shadow-float: 0 12px 30px -5px rgb(47 102 246 / 0.18);
+    --shadow-shell: 0 20px 60px -15px rgb(27 37 89 / 0.09);
+    --shadow-drawer: 12px 0 40px -12px rgb(15 23 42 / 0.25);
+    --scrollbar: 209 213 219;
+    --scrollbar-hover: 156 163 175;
+  }
+
+  /* Dark: deep navy surfaces that keep the brand blue as the accent */
+  .dark {
+    color-scheme: dark;
+
+    --canvas: 6 9 17;
+    --overlay: 2 4 10;
+
+    --surface: 17 22 34;
+    --surface-raised: 24 30 46;
+    --surface-muted: 11 15 25;
+    --surface-sunken: 10 14 23;
+    --surface-hover: 29 36 54;
+    --surface-strong: 34 42 62;
+    --surface-emphasis: 30 41 72;
+
+    --line: 35 43 62;
+    --line-strong: 48 58 82;
+    --line-hover: 76 88 117;
+
+    --ink: 236 239 245;
+    --ink-body: 206 212 224;
+    --ink-secondary: 178 187 203;
+    --ink-muted: 146 155 174;
+    --ink-faint: 122 132 153;
+    --ink-inverse: 255 255 255;
+
+    --primary: 47 102 246;
+    --primary-hover: 65 116 247;
+    --primary-active: 37 88 226;
+    --primary-ink: 155 184 255;
+    --primary-accent: 125 162 255;
+    --primary-soft: 27 40 79;
+    --primary-soft-strong: 36 54 104;
+    --primary-muted: 63 88 158;
+
+    --success: 34 197 94;
+    --success-ink: 74 222 128;
+    --success-soft: 14 45 31;
+    --success-line: 22 101 52;
+
+    --warning: 245 158 11;
+    --warning-ink: 252 196 79;
+    --warning-soft: 50 36 10;
+    --warning-line: 120 82 18;
+
+    --danger: 244 63 94;
+    --danger-ink: 253 128 150;
+    --danger-soft: 58 18 30;
+    --danger-line: 128 33 58;
+
+    --accent: 129 140 248;
+    --accent-ink: 172 182 252;
+    --accent-soft: 34 33 78;
+    --accent-line: 67 63 140;
+
+    --brand-gradient: linear-gradient(135deg, #0f1a45 0%, #2a57d6 100%);
+    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.35);
+    --shadow-elevate: 0 10px 28px -6px rgb(0 0 0 / 0.55);
+    --shadow-popover: 0 24px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.04);
+    --shadow-float: 0 14px 34px -8px rgb(0 0 0 / 0.7);
+    --shadow-shell: 0 24px 70px -20px rgb(0 0 0 / 0.8);
+    --shadow-drawer: 16px 0 48px -12px rgb(0 0 0 / 0.75);
+    --scrollbar: 55 65 90;
+    --scrollbar-hover: 86 98 128;
+  }
+}
+
 :root {
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
-  color-scheme: light;
 }
 
 html,
@@ -20,11 +158,11 @@ body,
 }
 
 body {
-  background-color: #E9EBF0;
-  background-image: 
-    radial-gradient(ellipse at 15% 15%, rgba(47, 102, 246, 0.05) 0%, transparent 50%),
-    radial-gradient(ellipse at 85% 85%, rgba(99, 102, 241, 0.04) 0%, transparent 50%);
-  color: #111827;
+  background-color: rgb(var(--canvas));
+  background-image:
+    radial-gradient(ellipse at 15% 15%, rgb(var(--primary) / 0.05) 0%, transparent 50%),
+    radial-gradient(ellipse at 85% 85%, rgb(var(--accent) / 0.04) 0%, transparent 50%);
+  color: rgb(var(--ink));
   font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -40,50 +178,50 @@ body {
       disabled:cursor-not-allowed disabled:opacity-55;
   }
   .btn-primary {
-    @apply btn bg-[#2F66F6] text-white shadow-sm hover:bg-[#2554D4] active:bg-[#1B44B8]
-      disabled:hover:bg-[#2F66F6];
+    @apply btn bg-primary text-ink-inverse shadow-sm hover:bg-primary-hover active:bg-primary-active
+      disabled:hover:bg-primary;
   }
   .btn-secondary {
-    @apply btn bg-white text-[#111827] border border-[#E2E5EB] hover:bg-[#F5F7FA] hover:border-[#C9CED8]
-      disabled:hover:bg-white;
+    @apply btn bg-surface text-ink border border-line-strong hover:bg-surface-hover hover:border-line-hover
+      disabled:hover:bg-surface;
   }
   .btn-danger {
-    @apply btn bg-white text-[#BE123C] border border-[#FBC4CF] hover:bg-[#FFF1F3] disabled:hover:bg-white;
+    @apply btn bg-surface text-danger-ink border border-danger-line hover:bg-danger-soft disabled:hover:bg-surface;
   }
   .btn-sm {
     @apply h-8 px-3.5 text-[12px];
   }
   .icon-btn {
-    @apply inline-flex items-center justify-center w-8 h-8 rounded-[9px] border border-[#E2E5EB] bg-white text-[#4B5563]
-      transition-colors duration-150 cursor-pointer hover:bg-[#F5F7FA] hover:text-[#2F66F6] hover:border-[#2F66F6]/30
-      disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white disabled:hover:text-[#4B5563];
+    @apply inline-flex items-center justify-center w-8 h-8 rounded-[9px] border border-line-strong bg-surface text-ink-secondary
+      transition-colors duration-150 cursor-pointer hover:bg-surface-hover hover:text-primary-accent hover:border-primary/30
+      disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-surface disabled:hover:text-ink-secondary;
   }
   .icon-btn-danger {
-    @apply icon-btn text-[#BE123C] hover:text-[#9F1239] hover:bg-[#FFF1F3] hover:border-[#FBC4CF];
+    @apply icon-btn text-danger-ink hover:text-danger-ink hover:bg-danger-soft hover:border-danger-line;
   }
   .field-label {
-    @apply block mb-1.5 text-[12px] font-semibold text-[#111827];
+    @apply block mb-1.5 text-[12px] font-semibold text-ink;
   }
   .field-input {
-    @apply w-full h-10 px-3.5 rounded-[10px] border border-[#E2E5EB] bg-[#F9FAFB] text-[13px] text-[#111827]
-      placeholder-[#8A919E] outline-none transition-colors duration-150
-      hover:border-[#C9CED8] focus:bg-white focus:border-[#2F66F6]
+    @apply w-full h-10 px-3.5 rounded-[10px] border border-line-strong bg-surface-sunken text-[13px] text-ink
+      placeholder-ink-faint outline-none transition-colors duration-150
+      hover:border-line-hover focus:bg-surface focus:border-primary
       disabled:opacity-60 disabled:cursor-not-allowed;
   }
   .field-input[aria-invalid='true'] {
-    @apply border-[#E11D48] bg-[#FFF8F9];
+    @apply border-danger bg-danger-soft;
   }
   .field-hint {
-    @apply mt-1 text-[11px] text-[#6B7280];
+    @apply mt-1 text-[11px] text-ink-muted;
   }
   .field-error {
-    @apply mt-1 text-[11.5px] font-medium text-[#BE123C];
+    @apply mt-1 text-[11.5px] font-medium text-danger-ink;
   }
   .card {
-    @apply bg-white border border-[#EEF0F4] rounded-[16px] shadow-card;
+    @apply bg-surface border border-line rounded-[16px] shadow-card;
   }
   .table-head {
-    @apply bg-[#F7F8FA] border-b border-[#EEF0F4] text-[11px] font-bold text-[#5B6472] uppercase tracking-wide;
+    @apply bg-surface-muted border-b border-line text-[11px] font-bold text-ink-muted uppercase tracking-wide;
   }
 }
 
@@ -98,13 +236,13 @@ summary:focus-visible,
 [tabindex]:focus-visible,
 input[type='checkbox']:focus-visible,
 input[type='radio']:focus-visible {
-  outline: 2px solid #2F66F6 !important;
+  outline: 2px solid rgb(var(--primary-accent)) !important;
   outline-offset: 2px;
 }
 
 input:not([type='checkbox']):not([type='radio']):not(.focus-ring-none):focus-visible,
 textarea:not(.focus-ring-none):focus-visible {
-  box-shadow: 0 0 0 3px rgba(47, 102, 246, 0.2) !important;
+  box-shadow: 0 0 0 3px rgb(var(--primary) / 0.28) !important;
 }
 
 button:disabled,
@@ -120,8 +258,8 @@ button:disabled,
   z-index: 100;
   padding: 8px 14px;
   border-radius: 9999px;
-  background: #1B2559;
-  color: #fff;
+  background: rgb(var(--primary));
+  color: rgb(var(--ink-inverse));
   font-size: 13px;
   font-weight: 600;
   transition: top 0.15s ease;
@@ -150,21 +288,21 @@ button:disabled,
 
 /* Smooth interactive card lift with shadow bloom */
 .interactive-card {
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), 
-              box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), 
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
               border-color 0.2s ease;
 }
 
 .interactive-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 25px -4px rgba(47, 102, 246, 0.08), 0 4px 10px -2px rgba(0, 0, 0, 0.03);
-  border-color: rgba(47, 102, 246, 0.32);
+  box-shadow: var(--shadow-elevate);
+  border-color: rgb(var(--primary) / 0.32);
 }
 
 /* Tactile press response for buttons */
 .btn-press {
-  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), 
-              box-shadow 0.15s ease, 
+  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.15s ease,
               background-color 0.15s ease;
 }
 
@@ -172,29 +310,25 @@ button:disabled,
   transform: scale(0.97);
 }
 
-/* Glassmorphism surfaces */
+/* Frosted surfaces (dropdowns, floating bars) */
 .glass-surface {
-  background: rgba(255, 255, 255, 0.88);
+  background: rgb(var(--surface) / 0.88);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(238, 240, 244, 0.85);
+  border: 1px solid rgb(var(--line) / 0.85);
 }
 
 .glass-dropdown {
-  background: rgba(255, 255, 255, 0.95);
+  background: rgb(var(--surface-raised) / 0.96);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(238, 240, 244, 0.95);
-  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.1), 0 8px 16px -4px rgba(0, 0, 0, 0.05);
+  border: 1px solid rgb(var(--line-strong) / 0.95);
+  box-shadow: var(--shadow-popover);
 }
 
-/* Glowing accent effects */
-.glow-brand {
-  box-shadow: 0 0 24px -2px rgba(47, 102, 246, 0.28);
-}
-
-.glow-emerald {
-  box-shadow: 0 0 20px -2px rgba(22, 163, 74, 0.25);
+/* Brand panel (login) */
+.brand-gradient {
+  background: var(--brand-gradient);
 }
 
 /* Table row interactive styling */
@@ -203,7 +337,7 @@ button:disabled,
 }
 
 .table-row-hover:hover {
-  background-color: rgba(249, 250, 251, 0.85);
+  background-color: rgb(var(--surface-hover) / 0.85);
 }
 
 /* Smooth modal pop-in */
@@ -237,10 +371,10 @@ button:disabled,
   transform: translateX(-100%);
   background-image: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0,
-    rgba(255, 255, 255, 0.4) 20%,
-    rgba(255, 255, 255, 0.7) 60%,
-    rgba(255, 255, 255, 0)
+    rgb(var(--surface) / 0) 0,
+    rgb(var(--surface) / 0.4) 20%,
+    rgb(var(--surface) / 0.7) 60%,
+    rgb(var(--surface) / 0)
   );
   animation: shimmer 2s infinite;
   content: '';
@@ -263,19 +397,55 @@ button:disabled,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D1D5DB;
+  background: rgb(var(--scrollbar));
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #9CA3AF;
+  background: rgb(var(--scrollbar-hover));
 }
 
-/* Print styling for wholesale invoices */
+/* Print: always ink-friendly light colours, whatever theme is on screen */
 @media print {
+  :root,
+  .dark {
+    color-scheme: light;
+    --canvas: 255 255 255;
+    --surface: 255 255 255;
+    --surface-raised: 255 255 255;
+    --surface-muted: 255 255 255;
+    --surface-sunken: 255 255 255;
+    --surface-hover: 255 255 255;
+    --surface-strong: 243 244 246;
+    --surface-emphasis: 17 24 39;
+    --line: 209 213 219;
+    --line-strong: 156 163 175;
+    --line-hover: 156 163 175;
+    --ink: 0 0 0;
+    --ink-body: 17 24 39;
+    --ink-secondary: 31 41 55;
+    --ink-muted: 55 65 81;
+    --ink-faint: 75 85 99;
+    --primary-ink: 30 64 175;
+    --primary-accent: 30 64 175;
+    --primary-soft: 255 255 255;
+    --primary-soft-strong: 243 244 246;
+    --success-ink: 21 101 52;
+    --success-soft: 255 255 255;
+    --warning-ink: 120 53 15;
+    --warning-soft: 255 255 255;
+    --danger-ink: 159 18 57;
+    --danger-soft: 255 255 255;
+    --accent-ink: 55 48 163;
+    --accent-soft: 255 255 255;
+    --shadow-card: none;
+    --shadow-elevate: none;
+    --shadow-popover: none;
+    --shadow-shell: none;
+  }
   body {
-    background-color: #fff !important;
-    background-image: none !important;
+    background: #fff !important;
+    color: #000 !important;
   }
   .no-print {
     display: none !important;

@@ -160,7 +160,7 @@ export const ProductsPage: React.FC = () => {
         actions={
           <>
             <a href={reportsApi.exportProductsUrl} download className="btn-secondary">
-              <Download className="w-3.5 h-3.5 text-[#6B7280]" aria-hidden="true" />
+              <Download className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
               Export (.xlsx)
             </a>
             <button type="button" onClick={openAdd} className="btn-primary">
@@ -173,8 +173,8 @@ export const ProductsPage: React.FC = () => {
 
       {/* Filters */}
       <div className="flex items-center gap-3 flex-wrap" role="search" aria-label="Filter products">
-        <div className="w-full sm:w-[320px] h-10 px-3.5 bg-white border border-[#E2E5EB] rounded-full flex items-center gap-2.5 focus-within:border-[#2F66F6] focus-within:ring-4 focus-within:ring-[#2F66F6]/10 shadow-sm transition-all">
-          <Search className="w-4 h-4 text-[#6B7280]" aria-hidden="true" />
+        <div className="w-full sm:w-[320px] h-10 px-3.5 bg-surface border border-line-strong rounded-full flex items-center gap-2.5 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/10 shadow-sm transition-all">
+          <Search className="w-4 h-4 text-ink-muted" aria-hidden="true" />
           <label htmlFor={searchId} className="sr-only">
             Search products
           </label>
@@ -184,7 +184,7 @@ export const ProductsPage: React.FC = () => {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by SKU or product name"
-            className="focus-ring-none w-full text-[12.5px] text-[#111827] placeholder-[#8A919E] bg-transparent outline-none"
+            className="focus-ring-none w-full text-[12.5px] text-ink placeholder-ink-faint bg-transparent outline-none"
           />
           {isFetching && !isLoading && <Spinner className="w-3.5 h-3.5" label="Updating results" />}
         </div>
@@ -197,7 +197,7 @@ export const ProductsPage: React.FC = () => {
             id={categoryFilterId}
             value={selectedCategoryId}
             onChange={(e) => setSelectedCategoryId(e.target.value)}
-            className="h-10 pl-4 pr-9 bg-white border border-[#E2E5EB] hover:border-[#C9CED8] rounded-full text-[12.5px] font-medium text-[#111827] outline-none shadow-sm cursor-pointer appearance-none"
+            className="h-10 pl-4 pr-9 bg-surface border border-line-strong hover:border-line-hover rounded-full text-[12.5px] font-medium text-ink outline-none shadow-sm cursor-pointer appearance-none"
           >
             <option value="">All categories</option>
             {categories.map((c) => (
@@ -206,11 +206,11 @@ export const ProductsPage: React.FC = () => {
               </option>
             ))}
           </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+          <ChevronDown className="w-3.5 h-3.5 text-ink-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
         </div>
 
         {!isLoading && !isError && (
-          <span className="px-3.5 py-1.5 rounded-full bg-[#EAF1FF] text-[#1E4DD8] text-[11.5px] font-semibold" aria-live="polite">
+          <span className="px-3.5 py-1.5 rounded-full bg-primary-soft text-primary-ink text-[11.5px] font-semibold" aria-live="polite">
             {products.length} {products.length === 1 ? 'product' : 'products'}
           </span>
         )}
@@ -267,29 +267,29 @@ export const ProductsPage: React.FC = () => {
                   <th scope="col" className="py-3 px-4 text-center">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EEF0F4] text-[12.5px]">
+              <tbody className="divide-y divide-line text-[12.5px]">
                 {isLoading ? (
                   <TableSkeleton columns={7} />
                 ) : (
                   products.map((p) => (
                     <tr key={p.id} className="table-row-hover">
-                      <td className="py-3 px-4 font-mono font-semibold text-[#1E4DD8] whitespace-nowrap">{p.sku}</td>
-                      <td className="py-3 px-4 font-semibold text-[#111827]">
+                      <td className="py-3 px-4 font-mono font-semibold text-primary-ink whitespace-nowrap">{p.sku}</td>
+                      <td className="py-3 px-4 font-semibold text-ink">
                         <div className="flex items-center gap-2.5">
-                          <span className="w-7 h-7 rounded-[8px] bg-[#F3F4F6] flex items-center justify-center text-[#6B7280] flex-shrink-0" aria-hidden="true">
+                          <span className="w-7 h-7 rounded-[8px] bg-surface-hover flex items-center justify-center text-ink-muted flex-shrink-0" aria-hidden="true">
                             <Package className="w-3.5 h-3.5" />
                           </span>
                           {p.name}
                         </div>
                       </td>
                       <td className="py-3 px-3">
-                        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F3F4F6] text-[#374151] whitespace-nowrap">
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface-hover text-ink-body whitespace-nowrap">
                           {p.category_name || 'General'}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-[#4B5563] uppercase font-mono">{p.unit}</td>
-                      <td className="py-3 px-3 text-right font-bold text-[#111827] font-mono whitespace-nowrap">{formatCurrency(p.selling_price)}</td>
-                      <td className="py-3 px-3 text-right text-[#15803D] font-semibold font-mono">{Number(p.sold_count || 0).toFixed(0)}</td>
+                      <td className="py-3 px-3 text-ink-secondary uppercase font-mono">{p.unit}</td>
+                      <td className="py-3 px-3 text-right font-bold text-ink font-mono whitespace-nowrap">{formatCurrency(p.selling_price)}</td>
+                      <td className="py-3 px-3 text-right text-success-ink font-semibold font-mono">{Number(p.sold_count || 0).toFixed(0)}</td>
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-center gap-2">
                           <button type="button" onClick={() => openEdit(p)} className="icon-btn" aria-label={`Edit ${p.name}`} title="Edit">
@@ -430,7 +430,7 @@ export const ProductsPage: React.FC = () => {
 
           <div>
             <label htmlFor={f.desc} className="field-label">
-              Description <span className="font-normal text-[#6B7280]">(optional)</span>
+              Description <span className="font-normal text-ink-muted">(optional)</span>
             </label>
             <textarea
               id={f.desc}

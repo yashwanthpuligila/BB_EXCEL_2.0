@@ -8,7 +8,7 @@ export const Spinner: React.FC<{ className?: string; label?: string }> = ({ clas
   <span role="status" className="inline-flex items-center">
     <span
       aria-hidden="true"
-      className={cn('w-5 h-5 border-2 border-[#2F66F6] border-t-transparent rounded-full animate-spin', className)}
+      className={cn('w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin', className)}
     />
     <span className="sr-only">{label}</span>
   </span>
@@ -21,7 +21,7 @@ export const LoadingState: React.FC<{ label?: string; className?: string }> = ({
 }) => (
   <div className={cn('py-14 flex flex-col items-center justify-center gap-3 text-center', className)}>
     <Spinner className="w-8 h-8 border-[3px]" label={label} />
-    <p className="text-[13px] font-medium text-[#6B7280]" aria-hidden="true">
+    <p className="text-[13px] font-medium text-ink-muted" aria-hidden="true">
       {label}
     </p>
   </div>
@@ -36,11 +36,11 @@ export const EmptyState: React.FC<{
   className?: string
 }> = ({ title, description, icon: Icon = Inbox, action, className }) => (
   <div className={cn('py-12 px-6 flex flex-col items-center justify-center text-center gap-2', className)}>
-    <div className="w-12 h-12 rounded-full bg-[#F3F5F9] flex items-center justify-center mb-1">
-      <Icon className="w-6 h-6 text-[#6B7280]" aria-hidden="true" />
+    <div className="w-12 h-12 rounded-full bg-surface-muted flex items-center justify-center mb-1">
+      <Icon className="w-6 h-6 text-ink-muted" aria-hidden="true" />
     </div>
-    <p className="text-[14px] font-semibold text-[#111827]">{title}</p>
-    {description && <p className="text-[12.5px] text-[#6B7280] max-w-sm">{description}</p>}
+    <p className="text-[14px] font-semibold text-ink">{title}</p>
+    {description && <p className="text-[12.5px] text-ink-muted max-w-sm">{description}</p>}
     {action && <div className="mt-3">{action}</div>}
   </div>
 )
@@ -56,11 +56,11 @@ export const ErrorState: React.FC<{
     role="alert"
     className={cn('py-12 px-6 flex flex-col items-center justify-center text-center gap-2', className)}
   >
-    <div className="w-12 h-12 rounded-full bg-[#FFF1F3] flex items-center justify-center mb-1">
-      <AlertTriangle className="w-6 h-6 text-[#BE123C]" aria-hidden="true" />
+    <div className="w-12 h-12 rounded-full bg-danger-soft flex items-center justify-center mb-1">
+      <AlertTriangle className="w-6 h-6 text-danger-ink" aria-hidden="true" />
     </div>
-    <p className="text-[14px] font-semibold text-[#111827]">{title}</p>
-    <p className="text-[12.5px] text-[#6B7280] max-w-sm">{getApiErrorMessage(error)}</p>
+    <p className="text-[14px] font-semibold text-ink">{title}</p>
+    <p className="text-[12.5px] text-ink-muted max-w-sm">{getApiErrorMessage(error)}</p>
     {onRetry && (
       <button type="button" onClick={onRetry} className="btn-secondary btn-sm mt-3">
         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -78,7 +78,7 @@ export const TableSkeleton: React.FC<{ rows?: number; columns: number }> = ({ ro
         {Array.from({ length: columns }).map((__, c) => (
           <td key={c} className="py-3.5 px-4">
             <div
-              className="h-3 rounded-full bg-[#EEF0F4] shimmer-effect"
+              className="h-3 rounded-full bg-surface-strong shimmer-effect"
               style={{ width: `${c === 0 ? 40 : 55 + ((r * 7 + c * 13) % 40)}%` }}
             />
           </td>
@@ -99,8 +99,8 @@ export const PageHeader: React.FC<{
     <div className="flex items-start gap-3 min-w-0">
       {leading}
       <div className="min-w-0">
-        <h1 className="text-[24px] sm:text-[26px] font-bold text-[#111827] tracking-tight leading-tight">{title}</h1>
-        {description && <p className="text-[13px] text-[#6B7280] mt-1">{description}</p>}
+        <h1 className="text-[24px] sm:text-[26px] font-bold text-ink tracking-tight leading-tight">{title}</h1>
+        {description && <p className="text-[13px] text-ink-muted mt-1">{description}</p>}
       </div>
     </div>
     {actions && <div className="flex items-center gap-2.5 flex-wrap">{actions}</div>}

@@ -28,11 +28,6 @@ os.environ.update({
     "GOOGLE_ADMIN_EMAIL": "",
     "GOOGLE_CLIENT_ID": "",
     "GOOGLE_CLIENT_SECRET": "",
-    # No real AI keys: tests must never call external services.
-    "ANTHROPIC_API_KEY": "",
-    "GROQ_API_KEY": "",
-    "LLM_PROVIDER": "auto",
-    "VOICE_AGENT_ENABLED": "true",
 })
 
 

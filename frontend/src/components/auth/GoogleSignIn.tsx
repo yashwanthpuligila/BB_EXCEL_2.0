@@ -3,6 +3,7 @@ import { GoogleLogin, GoogleOAuthProvider, useGoogleOAuth } from '@react-oauth/g
 import type { CredentialResponse } from '@react-oauth/google'
 import { AlertTriangle, Info, RotateCcw } from 'lucide-react'
 import type { GoogleAuthStatus } from '@/hooks/useAuth'
+import { useTheme } from '@/hooks/useTheme'
 import { Spinner } from '@/components/ui/States'
 
 interface GoogleSignInProps {
@@ -19,7 +20,7 @@ interface GoogleSignInProps {
 
 const ButtonPlaceholder: React.FC<{ label: string }> = ({ label }) => (
   <div
-    className="w-full h-[44px] rounded-full border border-[#E2E5EB] bg-[#F9FAFB] flex items-center justify-center gap-2 text-[13px] text-[#6B7280]"
+    className="w-full h-[44px] rounded-full border border-line-strong bg-surface-sunken flex items-center justify-center gap-2 text-[13px] text-ink-muted"
     role="status"
   >
     <Spinner className="w-4 h-4" label={label} />
@@ -31,8 +32,8 @@ const Note: React.FC<{ tone: 'info' | 'warn'; children: React.ReactNode }> = ({ 
   <div
     className={
       tone === 'warn'
-        ? 'w-full rounded-[12px] border border-[#FCD9A8] bg-[#FFF8EC] px-3.5 py-2.5 text-[12px] text-[#7C4A03] flex gap-2'
-        : 'w-full rounded-[12px] border border-[#E2E5EB] bg-[#F9FAFB] px-3.5 py-2.5 text-[12px] text-[#4B5563] flex gap-2'
+        ? 'w-full rounded-[12px] border border-warning-line bg-warning-soft px-3.5 py-2.5 text-[12px] text-warning-ink flex gap-2'
+        : 'w-full rounded-[12px] border border-line-strong bg-surface-sunken px-3.5 py-2.5 text-[12px] text-ink-secondary flex gap-2'
     }
   >
     {tone === 'warn' ? (
@@ -45,8 +46,8 @@ const Note: React.FC<{ tone: 'info' | 'warn'; children: React.ReactNode }> = ({ 
 )
 
 const SetupHelp: React.FC = () => (
-  <details className="mt-1.5 text-[11.5px] text-[#4B5563]">
-    <summary className="cursor-pointer font-semibold text-[#2F66F6] w-fit rounded">Setup help for administrators</summary>
+  <details className="mt-1.5 text-[11.5px] text-ink-secondary">
+    <summary className="cursor-pointer font-semibold text-primary-accent w-fit rounded">Setup help for administrators</summary>
     <p className="mt-1.5 leading-relaxed">
       Set <code className="font-mono text-[11px]">GOOGLE_CLIENT_ID</code> in{' '}
       <code className="font-mono text-[11px]">%LOCALAPPDATA%\BB_EXL\.env</code> and restart BB_EXL. In Google Cloud
@@ -67,6 +68,7 @@ const GoogleButton: React.FC<Omit<GoogleSignInProps, 'status' | 'clientId'> & { 
   onRetry,
 }) => {
   const { scriptLoadedSuccessfully } = useGoogleOAuth()
+  const { resolvedTheme } = useTheme()
   // Ignore duplicate callbacks while a sign-in is already being verified
   const inFlight = useRef(false)
   useEffect(() => {
@@ -77,7 +79,7 @@ const GoogleButton: React.FC<Omit<GoogleSignInProps, 'status' | 'clientId'> & { 
     return (
       <Note tone="warn">
         Google Sign-In couldn't load. Check the internet connection, or sign in with your email and password.{' '}
-        <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 font-semibold text-[#2F66F6] hover:underline">
+        <button type="button" onClick={onRetry} className="inline-flex items-center gap-1 font-semibold text-primary-accent hover:underline">
           <RotateCcw className="w-3 h-3" aria-hidden="true" />
           Retry
         </button>
@@ -100,13 +102,14 @@ const GoogleButton: React.FC<Omit<GoogleSignInProps, 'status' | 'clientId'> & { 
     <div className="relative w-full flex justify-center min-h-[44px]" aria-busy={busy}>
       <div className={disabled || busy ? 'pointer-events-none opacity-50' : undefined} aria-hidden={busy || undefined}>
         <GoogleLogin
+          key={resolvedTheme} // Google draws the button once; redraw it when the theme changes
           onSuccess={handleSuccess}
           onError={() =>
             onError('Google sign-in was cancelled or the pop-up was blocked. Allow pop-ups for BB_EXL and try again.')
           }
           click_listener={onStart}
           useOneTap={false}
-          theme="outline"
+          theme={resolvedTheme === 'dark' ? 'filled_black' : 'outline'}
           size="large"
           shape="pill"
           width="320"
@@ -114,7 +117,7 @@ const GoogleButton: React.FC<Omit<GoogleSignInProps, 'status' | 'clientId'> & { 
         />
       </div>
       {busy && (
-        <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-full bg-white/85 text-[13px] font-semibold text-[#111827]">
+        <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-full bg-surface/85 text-[13px] font-semibold text-ink">
           <Spinner className="w-4 h-4" label="Signing in with Google" />
           <span aria-hidden="true">Signing in with Google…</span>
         </div>

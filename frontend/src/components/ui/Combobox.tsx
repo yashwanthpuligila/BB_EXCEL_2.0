@@ -146,7 +146,7 @@ export function Combobox<T>({
 
       {showList && (matches.length > 0 || showNoMatch) && (
         <div
-          className="absolute left-0 right-0 top-full mt-1 bg-white border border-[#E2E5EB] rounded-[12px] shadow-popover max-h-64 overflow-y-auto z-30 py-1"
+          className="absolute left-0 right-0 top-full mt-1 bg-surface border border-line-strong rounded-[12px] shadow-popover max-h-64 overflow-y-auto z-30 py-1"
           onMouseDown={(e) => {
             // keep focus in the input while clicking an option
             e.preventDefault()
@@ -164,14 +164,14 @@ export function Combobox<T>({
                 onMouseEnter={() => setActive(i)}
                 className={cn(
                   'px-3.5 py-2 text-[12.5px] cursor-pointer flex justify-between items-center gap-3',
-                  i === active ? 'bg-[#EAF1FF]' : 'hover:bg-[#F5F7FA]'
+                  i === active ? 'bg-primary-soft' : 'hover:bg-surface-hover'
                 )}
               >
-                {renderOption ? renderOption(item) : <span className="font-semibold text-[#111827]">{getLabel(item)}</span>}
+                {renderOption ? renderOption(item) : <span className="font-semibold text-ink">{getLabel(item)}</span>}
               </li>
             ))}
           </ul>
-          {showNoMatch && <div className="px-3.5 py-2 text-[12px] text-[#6B7280]">{noMatchText!(value.trim())}</div>}
+          {showNoMatch && <div className="px-3.5 py-2 text-[12px] text-ink-muted">{noMatchText!(value.trim())}</div>}
         </div>
       )}
     </div>

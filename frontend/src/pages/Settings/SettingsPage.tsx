@@ -272,7 +272,7 @@ export const SettingsPage: React.FC = () => {
       <PageHeader title="Settings" description="Business details, team access, Excel files and your database." />
 
       {/* Tabs */}
-      <div role="tablist" aria-label="Settings sections" className="flex items-center gap-1.5 border-b border-[#EEF0F4] pb-2 overflow-x-auto">
+      <div role="tablist" aria-label="Settings sections" className="flex items-center gap-1.5 border-b border-line pb-2 overflow-x-auto">
         {tabs.map((t, i) => {
           const Icon = t.icon
           const selected = activeTab === t.id
@@ -292,7 +292,7 @@ export const SettingsPage: React.FC = () => {
               onKeyDown={(e) => onTabKeyDown(e, i)}
               className={cn(
                 'px-4 py-2 rounded-full text-[13px] font-semibold transition-colors flex items-center gap-2 whitespace-nowrap',
-                selected ? 'bg-[#EAF1FF] text-[#1E4DD8]' : 'text-[#4B5563] hover:text-[#111827] hover:bg-[#F5F7FA]'
+                selected ? 'bg-primary-soft text-primary-ink' : 'text-ink-secondary hover:text-ink hover:bg-surface-hover'
               )}
             >
               <Icon className="w-4 h-4" aria-hidden="true" />
@@ -312,14 +312,14 @@ export const SettingsPage: React.FC = () => {
           ) : (
             <form onSubmit={submitBusiness} noValidate className="flex flex-col gap-5 max-w-3xl">
               {!isAdmin && (
-                <p className="flex items-center gap-2 rounded-[12px] border border-[#E2E5EB] bg-[#F9FAFB] px-3.5 py-2.5 text-[12.5px] text-[#4B5563]">
+                <p className="flex items-center gap-2 rounded-[12px] border border-line-strong bg-surface-sunken px-3.5 py-2.5 text-[12.5px] text-ink-secondary">
                   <Lock className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
                   Only administrators can change the business profile.
                 </p>
               )}
 
               <fieldset className="grid grid-cols-1 md:grid-cols-2 gap-4" disabled={bizDisabled}>
-                <legend className="text-[14px] font-bold text-[#111827] mb-3 md:col-span-2">Business details</legend>
+                <legend className="text-[14px] font-bold text-ink mb-3 md:col-span-2">Business details</legend>
                 <TextField label="Business name" required value={businessForm.business_name} onChange={setBiz('business_name')} error={businessErrors.business_name} />
                 <TextField label="Owner / contact name" value={businessForm.owner_name} onChange={setBiz('owner_name')} />
                 <TextField label="GSTIN" value={businessForm.gstin} onChange={setBiz('gstin')} inputClassName="uppercase font-mono" maxLength={15} />
@@ -352,14 +352,14 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </fieldset>
 
-              <fieldset className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-[#EEF0F4]" disabled={bizDisabled}>
-                <legend className="text-[14px] font-bold text-[#111827] mb-3 md:col-span-3 pt-4">Bank details (printed on invoices)</legend>
+              <fieldset className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-line" disabled={bizDisabled}>
+                <legend className="text-[14px] font-bold text-ink mb-3 md:col-span-3 pt-4">Bank details (printed on invoices)</legend>
                 <TextField label="Bank name" value={businessForm.bank_name} onChange={setBiz('bank_name')} />
                 <TextField label="Account number" value={businessForm.account_number} onChange={setBiz('account_number')} inputClassName="font-mono" />
                 <TextField label="IFSC code" value={businessForm.ifsc_code} onChange={setBiz('ifsc_code')} inputClassName="uppercase font-mono" maxLength={11} />
               </fieldset>
 
-              <div className="pt-4 border-t border-[#EEF0F4]">
+              <div className="pt-4 border-t border-line">
                 <label htmlFor={termsId} className="field-label">
                   Terms &amp; conditions
                 </label>
@@ -393,7 +393,7 @@ export const SettingsPage: React.FC = () => {
                       Undo changes
                     </button>
                   )}
-                  <span className="text-[12px] text-[#6B7280]" aria-live="polite">
+                  <span className="text-[12px] text-ink-muted" aria-live="polite">
                     {businessDirty ? 'You have unsaved changes.' : 'All changes saved.'}
                   </span>
                 </div>
@@ -406,9 +406,9 @@ export const SettingsPage: React.FC = () => {
       {/* Users (admins only) */}
       {activeTab === 'users' && isAdmin && (
         <section id="settings-panel-users" role="tabpanel" aria-labelledby="settings-tab-users" className="card p-6 flex flex-col gap-6">
-          <form onSubmit={submitInvite} noValidate className="bg-[#F9FAFB] border border-[#EEF0F4] rounded-[14px] p-5">
-            <h2 className="text-[14px] font-bold text-[#111827] mb-1">Invite a team member</h2>
-            <p className="text-[12.5px] text-[#4B5563] mb-4">
+          <form onSubmit={submitInvite} noValidate className="bg-surface-sunken border border-line rounded-[14px] p-5">
+            <h2 className="text-[14px] font-bold text-ink mb-1">Invite a team member</h2>
+            <p className="text-[12.5px] text-ink-secondary mb-4">
               They can sign in with Google using this email. Invitations last 7 days; inviting again renews it.
             </p>
             <div className="flex flex-col sm:flex-row sm:items-start gap-3 max-w-2xl">
@@ -427,7 +427,7 @@ export const SettingsPage: React.FC = () => {
                   placeholder="colleague@example.com"
                   aria-invalid={inviteError ? true : undefined}
                   aria-describedby={inviteError ? `${inviteEmailId}-err` : undefined}
-                  className="field-input bg-white"
+                  className="field-input bg-surface"
                 />
                 {inviteError && (
                   <p id={`${inviteEmailId}-err`} role="alert" className="field-error">
@@ -439,7 +439,7 @@ export const SettingsPage: React.FC = () => {
                 <label htmlFor={inviteRoleId} className="sr-only">
                   Role
                 </label>
-                <select id={inviteRoleId} value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className="field-input bg-white">
+                <select id={inviteRoleId} value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className="field-input bg-surface">
                   <option value="STAFF">Staff (create &amp; edit)</option>
                   <option value="VIEWER">Viewer (read only)</option>
                   <option value="ADMIN">Administrator</option>
@@ -453,8 +453,8 @@ export const SettingsPage: React.FC = () => {
           </form>
 
           <div>
-            <h2 className="text-[14px] font-bold text-[#111827] mb-3">People with access</h2>
-            <div className="border border-[#EEF0F4] rounded-[14px] overflow-x-auto">
+            <h2 className="text-[14px] font-bold text-ink mb-3">People with access</h2>
+            <div className="border border-line rounded-[14px] overflow-x-auto">
               {isUsersLoading ? (
                 <LoadingState label="Loading users…" className="py-8" />
               ) : isUsersError ? (
@@ -472,16 +472,16 @@ export const SettingsPage: React.FC = () => {
                       <th scope="col" className="py-2.5 px-3">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EEF0F4]">
+                  <tbody className="divide-y divide-line">
                     {usersList.map((u) => (
-                      <tr key={u.id} className="hover:bg-[#FAFBFC]">
-                        <td className="py-3 px-4 font-semibold text-[#111827]">
+                      <tr key={u.id} className="hover:bg-surface-muted">
+                        <td className="py-3 px-4 font-semibold text-ink">
                           {u.name}
-                          {u.id === user?.id && <span className="ml-1.5 text-[11px] font-normal text-[#6B7280]">(you)</span>}
+                          {u.id === user?.id && <span className="ml-1.5 text-[11px] font-normal text-ink-muted">(you)</span>}
                         </td>
-                        <td className="py-3 px-4 text-[#4B5563] break-all">{u.email}</td>
+                        <td className="py-3 px-4 text-ink-secondary break-all">{u.email}</td>
                         <td className="py-3 px-3">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EAF1FF] text-[#1E4DD8]">
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-primary-soft text-primary-ink">
                             {u.role.charAt(0) + u.role.slice(1).toLowerCase()}
                           </span>
                         </td>
@@ -489,7 +489,7 @@ export const SettingsPage: React.FC = () => {
                           <span
                             className={cn(
                               'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
-                              u.status === 'ACTIVE' ? 'bg-[#ECFDF3] text-[#15803D]' : 'bg-[#F3F4F6] text-[#374151]'
+                              u.status === 'ACTIVE' ? 'bg-success-soft text-success-ink' : 'bg-surface-hover text-ink-body'
                             )}
                           >
                             {u.status.charAt(0) + u.status.slice(1).toLowerCase()}
@@ -509,7 +509,7 @@ export const SettingsPage: React.FC = () => {
       {activeTab === 'excel' && (
         <section id="settings-panel-excel" role="tabpanel" aria-labelledby="settings-tab-excel" className="card p-6 flex flex-col gap-6">
           <div>
-            <h2 className="text-[15px] font-bold text-[#111827] mb-3">Download Excel files</h2>
+            <h2 className="text-[15px] font-bold text-ink mb-3">Download Excel files</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {[
                 { href: reportsApi.exportCustomersUrl, title: 'Customers', desc: 'All customer records' },
@@ -520,21 +520,21 @@ export const SettingsPage: React.FC = () => {
                   key={x.title}
                   href={x.href}
                   download
-                  className="p-4 border border-[#E2E5EB] rounded-[14px] hover:border-[#2F66F6] hover:bg-[#F9FAFB] transition-colors flex items-center justify-between gap-3"
+                  className="p-4 border border-line-strong rounded-[14px] hover:border-primary hover:bg-surface-sunken transition-colors flex items-center justify-between gap-3"
                 >
                   <span>
-                    <span className="font-bold text-[13px] text-[#111827] block">Export {x.title.toLowerCase()}</span>
-                    <span className="text-[11.5px] text-[#4B5563]">{x.desc}</span>
+                    <span className="font-bold text-[13px] text-ink block">Export {x.title.toLowerCase()}</span>
+                    <span className="text-[11.5px] text-ink-secondary">{x.desc}</span>
                   </span>
-                  <Download className="w-4 h-4 text-[#2F66F6] flex-shrink-0" aria-hidden="true" />
+                  <Download className="w-4 h-4 text-primary-accent flex-shrink-0" aria-hidden="true" />
                 </a>
               ))}
             </div>
           </div>
 
-          <div className="pt-5 border-t border-[#EEF0F4]">
-            <h2 className="text-[15px] font-bold text-[#111827] mb-1">Import customers from Excel</h2>
-            <p className="text-[12.5px] text-[#4B5563] mb-4">
+          <div className="pt-5 border-t border-line">
+            <h2 className="text-[15px] font-bold text-ink mb-1">Import customers from Excel</h2>
+            <p className="text-[12.5px] text-ink-secondary mb-4">
               Use an .xlsx file with the columns <strong>Customer Name</strong>, <strong>Area</strong>, <strong>Business Name</strong> and{' '}
               <strong>Phone</strong>. You'll see a preview before anything is saved.
             </p>
@@ -545,7 +545,7 @@ export const SettingsPage: React.FC = () => {
                 <label
                   htmlFor={fileInputId}
                   className={cn(
-                    'btn bg-[#EAF1FF] text-[#1E4DD8] hover:bg-[#DCE7FF] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-[#2F66F6] peer-focus-visible:outline-offset-2',
+                    'btn bg-primary-soft text-primary-ink hover:bg-primary-soft-strong peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-primary peer-focus-visible:outline-offset-2',
                     isUploading && 'opacity-60 cursor-not-allowed'
                   )}
                 >
@@ -554,19 +554,19 @@ export const SettingsPage: React.FC = () => {
                 </label>
               </div>
               {importFile && (
-                <span className="text-[13px] font-medium text-[#111827]">
+                <span className="text-[13px] font-medium text-ink">
                   {importFile.name} ({(importFile.size / 1024).toFixed(1)} KB)
                 </span>
               )}
             </div>
 
             {importPreview && (
-              <div className="mt-4 border border-[#EEF0F4] rounded-[14px] p-4 bg-[#F9FAFB]">
+              <div className="mt-4 border border-line rounded-[14px] p-4 bg-surface-sunken">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-                  <p className="flex items-center gap-2 text-[13px] font-bold text-[#111827]" role="status">
-                    <CheckCircle2 className="w-4 h-4 text-[#16A34A]" aria-hidden="true" />
+                  <p className="flex items-center gap-2 text-[13px] font-bold text-ink" role="status">
+                    <CheckCircle2 className="w-4 h-4 text-success-ink" aria-hidden="true" />
                     {importPreview.valid_rows} ready to import
-                    {importPreview.invalid_rows > 0 && <span className="text-[#BE123C]">· {importPreview.invalid_rows} with problems (skipped)</span>}
+                    {importPreview.invalid_rows > 0 && <span className="text-danger-ink">· {importPreview.invalid_rows} with problems (skipped)</span>}
                   </p>
                   <div className="flex gap-2">
                     <button
@@ -586,7 +586,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="max-h-64 overflow-auto border border-[#EEF0F4] rounded-[10px] bg-white">
+                <div className="max-h-64 overflow-auto border border-line rounded-[10px] bg-surface">
                   <table className="w-full text-left text-[12.5px] min-w-[520px]">
                     <caption className="sr-only">Import preview</caption>
                     <thead className="table-head sticky top-0">
@@ -598,18 +598,18 @@ export const SettingsPage: React.FC = () => {
                         <th scope="col" className="p-2">Check</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EEF0F4]">
+                    <tbody className="divide-y divide-line">
                       {importPreview.rows?.map((r: any, idx: number) => (
                         <tr key={idx}>
-                          <td className="p-2 text-[#4B5563]">{r.row_index}</td>
-                          <td className="p-2 font-semibold text-[#111827]">{r.name}</td>
-                          <td className="p-2 text-[#4B5563]">{r.area}</td>
-                          <td className="p-2 text-[#4B5563]">{r.phone || '—'}</td>
+                          <td className="p-2 text-ink-secondary">{r.row_index}</td>
+                          <td className="p-2 font-semibold text-ink">{r.name}</td>
+                          <td className="p-2 text-ink-secondary">{r.area}</td>
+                          <td className="p-2 text-ink-secondary">{r.phone || '—'}</td>
                           <td className="p-2">
                             {r.is_valid ? (
-                              <span className="text-[#15803D] font-semibold">OK</span>
+                              <span className="text-success-ink font-semibold">OK</span>
                             ) : (
-                              <span className="text-[#BE123C] font-semibold">{r.errors?.join(', ')}</span>
+                              <span className="text-danger-ink font-semibold">{r.errors?.join(', ')}</span>
                             )}
                           </td>
                         </tr>
@@ -632,8 +632,8 @@ export const SettingsPage: React.FC = () => {
           className="card p-6 flex flex-col gap-6 max-w-2xl"
         >
           <div>
-            <h2 className="text-[15px] font-bold text-[#111827] mb-1">Database</h2>
-            <p className="text-[12px] text-[#6B7280]">Where BB_EXL stores your business records.</p>
+            <h2 className="text-[15px] font-bold text-ink mb-1">Database</h2>
+            <p className="text-[12px] text-ink-muted">Where BB_EXL stores your business records.</p>
           </div>
 
           {isDbLoading ? (
@@ -641,28 +641,28 @@ export const SettingsPage: React.FC = () => {
           ) : isDbError ? (
             <ErrorState title="Couldn't read the database status" error={dbError} onRetry={() => refetchDb()} className="py-8" />
           ) : (
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 border border-[#EEF0F4] rounded-[14px] p-4 bg-[#F9FAFB] text-[13px]">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 border border-line rounded-[14px] p-4 bg-surface-sunken text-[13px]">
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Connection</dt>
-                <dd className="font-bold text-[#15803D] flex items-center gap-1.5 mt-0.5">
-                  <span className="w-2 h-2 rounded-full bg-[#16A34A]" aria-hidden="true"></span>
+                <dt className="text-[11px] text-ink-muted">Connection</dt>
+                <dd className="font-bold text-success-ink flex items-center gap-1.5 mt-0.5">
+                  <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
                   Connected
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Engine</dt>
-                <dd className="font-bold text-[#111827] mt-0.5">{dbStatus?.engine || 'Unknown'}</dd>
+                <dt className="text-[11px] text-ink-muted">Engine</dt>
+                <dd className="font-bold text-ink mt-0.5">{dbStatus?.engine || 'Unknown'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Location</dt>
-                <dd className="font-semibold text-[#111827] mt-0.5 break-all">
+                <dt className="text-[11px] text-ink-muted">Location</dt>
+                <dd className="font-semibold text-ink mt-0.5 break-all">
                   {dbStatus?.database_name}
-                  {dbStatus?.host ? <span className="block text-[11px] font-normal text-[#6B7280]">{dbStatus.host}</span> : null}
+                  {dbStatus?.host ? <span className="block text-[11px] font-normal text-ink-muted">{dbStatus.host}</span> : null}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Records</dt>
-                <dd className="font-bold text-[#111827] mt-0.5">
+                <dt className="text-[11px] text-ink-muted">Records</dt>
+                <dd className="font-bold text-ink mt-0.5">
                   {(dbStatus?.total_records ?? 0).toLocaleString('en-IN')} across {dbStatus?.public_tables ?? 0} tables
                 </dd>
               </div>
@@ -674,7 +674,7 @@ export const SettingsPage: React.FC = () => {
               <Download className="w-4 h-4" aria-hidden="true" />
               Export invoices (.xlsx)
             </a>
-            <p className="text-[12px] text-[#6B7280]">
+            <p className="text-[12px] text-ink-muted">
               Keep a copy somewhere safe. Customers and products can be exported from the Excel tab.
             </p>
           </div>

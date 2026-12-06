@@ -174,16 +174,7 @@ hidden_imports = [
     'app.api.payments',
     'app.api.settings',
     'app.api.reports',
-    'app.api.voice',
-
-    # Groq AI Voice Agent & Dependencies
-    'groq',
-    'distro',
     'sniffio',
-    'app.schemas.voice',
-    'app.services.groq_voice_service',
-    'app.services.voice_tool_registry',
-    'app.services.pending_action_service',
 ]
 hidden_imports += extra_hidden
 

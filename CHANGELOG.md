@@ -2,6 +2,19 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
+## [Unreleased]
+
+### Added
+- **Suggested for this customer** on the create/edit invoice screen: products the selected customer buys often, ranked from their own invoice history, with short explanations ("Purchased 8 times", "Last purchased 14 days ago", "Usually orders 12 pcs"). One click adds the product with the suggested quantity; nothing is added or saved without a click. New customers see an empty state. Cancelled and draft invoices, archived products and lines typed without a catalog product are ignored. Served by `GET /api/customers/{id}/suggestions` from the local database only (see `docs/PRODUCT_SUGGESTIONS.md`).
+- Light, Dark and System colour themes, with Dark as the default for new users and the choice saved on the PC. Every screen, dialog, table, form, chart, tooltip and toast follows the theme; printing stays light and ink-friendly.
+
+### Changed
+- The permanent left sidebar is replaced by a menu button in the header that opens a navigation drawer on desktop, tablet and phone. The drawer keeps keyboard focus inside while open, closes on Escape, an outside click, its close button or choosing a page, and returns focus to the menu button. It also holds the theme switcher, the database status, the invoice export and Logout.
+- Colours are now design tokens (CSS variables used through Tailwind) instead of hard-coded hex values.
+
+### Removed
+- The Voice AI assistant: the floating voice button and panel, microphone recording and speech playback, the `/api/voice` endpoints, the Groq and Anthropic integrations, their settings (`LLM_PROVIDER`, `ANTHROPIC_*`, `GROQ_*`, `VOICE_AGENT_ENABLED`, `VOICE_DEFAULT_LANGUAGE`) and the `groq` and `anthropic` Python dependencies. Leftover voice settings in an existing `.env` file are ignored and can be deleted. Business data is unchanged.
+
 ## [1.1.0] - 2026-12-05
 
 ### Improved user experience and interface consistency

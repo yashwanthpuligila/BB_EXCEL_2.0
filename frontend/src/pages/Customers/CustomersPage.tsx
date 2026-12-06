@@ -22,7 +22,14 @@ const EMPTY_CUSTOMER = {
   billing_address: '',
 }
 
-const AVATAR_COLORS = ['#E0E7FF', '#DCFCE7', '#FDE7D7', '#FEF3C7', '#F3E8FF', '#FCE7F3']
+const AVATAR_TONES = [
+  'bg-primary-soft text-primary-ink',
+  'bg-success-soft text-success-ink',
+  'bg-warning-soft text-warning-ink',
+  'bg-accent-soft text-accent-ink',
+  'bg-danger-soft text-danger-ink',
+  'bg-surface-strong text-ink-body',
+]
 
 export const CustomersPage: React.FC = () => {
   const navigate = useNavigate()
@@ -125,7 +132,7 @@ export const CustomersPage: React.FC = () => {
         actions={
           <>
             <button type="button" onClick={() => setIsAddModalOpen(true)} className="btn-secondary">
-              <Plus className="w-4 h-4 text-[#2F66F6]" aria-hidden="true" />
+              <Plus className="w-4 h-4 text-primary-accent" aria-hidden="true" />
               Add customer
             </button>
             <button type="button" onClick={() => navigate('/create-invoice')} className="btn-primary">
@@ -139,8 +146,8 @@ export const CustomersPage: React.FC = () => {
       {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
-          <div className="w-full sm:w-[320px] h-10 px-3.5 bg-white border border-[#E2E5EB] rounded-full flex items-center gap-2.5 focus-within:border-[#2F66F6] focus-within:ring-4 focus-within:ring-[#2F66F6]/10 shadow-sm transition-all">
-            <Search className="w-4 h-4 text-[#6B7280]" aria-hidden="true" />
+          <div className="w-full sm:w-[320px] h-10 px-3.5 bg-surface border border-line-strong rounded-full flex items-center gap-2.5 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/10 shadow-sm transition-all">
+            <Search className="w-4 h-4 text-ink-muted" aria-hidden="true" />
             <label htmlFor={searchId} className="sr-only">
               Search customers
             </label>
@@ -150,12 +157,12 @@ export const CustomersPage: React.FC = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name or area"
-              className="focus-ring-none w-full text-[12.5px] text-[#111827] placeholder-[#8A919E] bg-transparent outline-none"
+              className="focus-ring-none w-full text-[12.5px] text-ink placeholder-ink-faint bg-transparent outline-none"
             />
             {isFetching && !isLoading && <Spinner className="w-3.5 h-3.5" label="Updating results" />}
           </div>
           {!isLoading && !isError && (
-            <span className="px-3.5 py-1.5 rounded-full bg-[#EAF1FF] text-[#1E4DD8] text-[11.5px] font-semibold" aria-live="polite">
+            <span className="px-3.5 py-1.5 rounded-full bg-primary-soft text-primary-ink text-[11.5px] font-semibold" aria-live="polite">
               {customers.length} {customers.length === 1 ? 'customer' : 'customers'}
             </span>
           )}
@@ -169,13 +176,13 @@ export const CustomersPage: React.FC = () => {
             id={sortId}
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className="h-10 px-4 pr-9 bg-white border border-[#E2E5EB] hover:border-[#C9CED8] rounded-full text-[12.5px] font-medium text-[#111827] outline-none shadow-sm cursor-pointer appearance-none"
+            className="h-10 px-4 pr-9 bg-surface border border-line-strong hover:border-line-hover rounded-full text-[12.5px] font-medium text-ink outline-none shadow-sm cursor-pointer appearance-none"
           >
             <option value="spend">Sort: Total spend</option>
             <option value="name">Sort: Name</option>
             <option value="recent">Sort: Recent order</option>
           </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+          <ChevronDown className="w-3.5 h-3.5 text-ink-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
         </div>
       </div>
 
@@ -222,15 +229,17 @@ export const CustomersPage: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <div
                     aria-hidden="true"
-                    className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-[14px] text-[#111827] flex-shrink-0"
-                    style={{ backgroundColor: AVATAR_COLORS[idx % AVATAR_COLORS.length] }}
+                    className={cn(
+                      'w-10 h-10 rounded-full flex items-center justify-center font-bold text-[14px] flex-shrink-0',
+                      AVATAR_TONES[idx % AVATAR_TONES.length]
+                    )}
                   >
                     {c.name ? c.name[0].toUpperCase() : '?'}
                   </div>
                   <div className="min-w-0">
-                    <h2 className="font-bold text-[14px] text-[#111827] truncate">{c.name}</h2>
-                    <p className="flex items-center gap-1 text-[11.5px] text-[#4B5563] mt-0.5">
-                      <MapPin className="w-3 h-3 text-[#6B7280]" aria-hidden="true" />
+                    <h2 className="font-bold text-[14px] text-ink truncate">{c.name}</h2>
+                    <p className="flex items-center gap-1 text-[11.5px] text-ink-secondary mt-0.5">
+                      <MapPin className="w-3 h-3 text-ink-muted" aria-hidden="true" />
                       <span className="truncate">{c.area}</span>
                     </p>
                   </div>
@@ -238,16 +247,16 @@ export const CustomersPage: React.FC = () => {
 
                 <dl className="grid grid-cols-3 gap-2 mt-3">
                   <div>
-                    <dt className="text-[11px] text-[#6B7280]">Total spend</dt>
-                    <dd className="text-[14px] font-bold text-[#111827] truncate font-mono">{formatCurrency(c.total_spend)}</dd>
+                    <dt className="text-[11px] text-ink-muted">Total spend</dt>
+                    <dd className="text-[14px] font-bold text-ink truncate font-mono">{formatCurrency(c.total_spend)}</dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-[#6B7280]">Invoices</dt>
-                    <dd className="text-[14px] font-bold text-[#111827] font-mono">{c.invoices_count}</dd>
+                    <dt className="text-[11px] text-ink-muted">Invoices</dt>
+                    <dd className="text-[14px] font-bold text-ink font-mono">{c.invoices_count}</dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-[#6B7280]">Last order</dt>
-                    <dd className="text-[12px] font-semibold text-[#111827] truncate">
+                    <dt className="text-[11px] text-ink-muted">Last order</dt>
+                    <dd className="text-[12px] font-semibold text-ink truncate">
                       {c.last_order_date ? formatDate(c.last_order_date) : '—'}
                     </dd>
                   </div>
@@ -256,7 +265,7 @@ export const CustomersPage: React.FC = () => {
                 {c.recent_products && c.recent_products.length > 0 && (
                   <div className="flex items-center gap-1.5 mt-2.5 overflow-hidden" aria-label="Recently bought">
                     {c.recent_products.slice(0, 2).map((tag, tagIdx) => (
-                      <span key={tagIdx} className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#EAF1FF] text-[#1E4DD8] truncate max-w-[170px]">
+                      <span key={tagIdx} className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-primary-soft text-primary-ink truncate max-w-[170px]">
                         {tag}
                       </span>
                     ))}
@@ -264,7 +273,7 @@ export const CustomersPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-[#EEF0F4]">
+              <div className="flex items-center justify-between pt-3 border-t border-line">
                 <button type="button" onClick={() => setSelectedCustomer(c)} className="btn-secondary btn-sm">
                   History
                 </button>
@@ -272,7 +281,7 @@ export const CustomersPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => newInvoiceFor(c)}
-                    className="btn-sm btn bg-[#EAF1FF] text-[#1E4DD8] hover:bg-[#DCE7FF]"
+                    className="btn-sm btn bg-primary-soft text-primary-ink hover:bg-primary-soft-strong"
                   >
                     New invoice
                   </button>
@@ -323,29 +332,29 @@ export const CustomersPage: React.FC = () => {
       >
         {selectedCustomer && (
           <>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 border-b border-[#EEF0F4] text-[13px]">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 border-b border-line text-[13px]">
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Business name</dt>
-                <dd className="font-semibold text-[#111827]">{selectedCustomer.business_name || '—'}</dd>
+                <dt className="text-[11px] text-ink-muted">Business name</dt>
+                <dd className="font-semibold text-ink">{selectedCustomer.business_name || '—'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Area / location</dt>
-                <dd className="font-semibold text-[#111827]">{selectedCustomer.area || '—'}</dd>
+                <dt className="text-[11px] text-ink-muted">Area / location</dt>
+                <dd className="font-semibold text-ink">{selectedCustomer.area || '—'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Phone</dt>
-                <dd className="font-semibold text-[#111827]">{selectedCustomer.phone || '—'}</dd>
+                <dt className="text-[11px] text-ink-muted">Phone</dt>
+                <dd className="font-semibold text-ink">{selectedCustomer.phone || '—'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] text-[#6B7280]">Email</dt>
-                <dd className="font-semibold text-[#111827] break-all">{selectedCustomer.email || '—'}</dd>
+                <dt className="text-[11px] text-ink-muted">Email</dt>
+                <dd className="font-semibold text-ink break-all">{selectedCustomer.email || '—'}</dd>
               </div>
             </dl>
 
             <div className="pt-4">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[14px] font-bold text-[#111827]">Invoice history</h3>
-                <span className="text-[12.5px] font-semibold text-[#1E4DD8]">
+                <h3 className="text-[14px] font-bold text-ink">Invoice history</h3>
+                <span className="text-[12.5px] font-semibold text-primary-ink">
                   Total spend: {formatCurrency(selectedCustomer.total_spend)}
                 </span>
               </div>
@@ -353,9 +362,9 @@ export const CustomersPage: React.FC = () => {
               {isHistoryLoading ? (
                 <LoadingState label="Loading invoices…" className="py-8" />
               ) : customerInvoices?.items && customerInvoices.items.length > 0 ? (
-                <ul className="divide-y divide-[#EEF0F4] border border-[#EEF0F4] rounded-[14px] overflow-hidden">
+                <ul className="divide-y divide-line border border-line rounded-[14px] overflow-hidden">
                   {customerInvoices.items.map((inv: Invoice) => (
-                    <li key={inv.id} className="p-3 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F9FAFB] transition-colors">
+                    <li key={inv.id} className="p-3 flex flex-wrap items-center justify-between gap-2 hover:bg-surface-sunken transition-colors">
                       <div>
                         <button
                           type="button"
@@ -363,16 +372,16 @@ export const CustomersPage: React.FC = () => {
                             setSelectedCustomer(null)
                             navigate(`/invoices?search=${encodeURIComponent(inv.invoice_number)}`)
                           }}
-                          className="text-[13px] font-bold text-[#1E4DD8] hover:underline flex items-center gap-1 rounded"
+                          className="text-[13px] font-bold text-primary-ink hover:underline flex items-center gap-1 rounded"
                         >
                           {inv.invoice_number}
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </button>
-                        <span className="text-[11.5px] text-[#4B5563]">{formatDate(inv.invoice_date)}</span>
+                        <span className="text-[11.5px] text-ink-secondary">{formatDate(inv.invoice_date)}</span>
                       </div>
                       <div className="flex items-center gap-3">
                         <StatusBadge status={inv.status} />
-                        <span className="text-[13px] font-bold text-[#111827] font-mono">{formatCurrency(inv.grand_total)}</span>
+                        <span className="text-[13px] font-bold text-ink font-mono">{formatCurrency(inv.grand_total)}</span>
                         <a
                           href={`/api/invoices/${inv.id}/pdf`}
                           target="_blank"
@@ -481,7 +490,7 @@ export const CustomersPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor={f.email} className="field-label">
-                Email <span className="font-normal text-[#6B7280]">(optional)</span>
+                Email <span className="font-normal text-ink-muted">(optional)</span>
               </label>
               <input
                 id={f.email}
@@ -494,7 +503,7 @@ export const CustomersPage: React.FC = () => {
             </div>
             <div>
               <label htmlFor={f.gstin} className="field-label">
-                GSTIN <span className="font-normal text-[#6B7280]">(optional)</span>
+                GSTIN <span className="font-normal text-ink-muted">(optional)</span>
               </label>
               <input
                 id={f.gstin}

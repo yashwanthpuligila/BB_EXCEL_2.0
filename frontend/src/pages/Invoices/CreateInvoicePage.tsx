@@ -3,10 +3,11 @@ import { useNavigate, useSearchParams, useParams, Link } from 'react-router-dom'
 import { Package, Trash2, FileText, ArrowLeft, Edit2, AlertTriangle, Plus, Minus, Keyboard } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { customersApi, productsApi, invoicesApi } from '@/services/api'
-import type { Customer, Product } from '@/types'
+import type { Customer, Product, ProductSuggestion } from '@/types'
 import { cn, formatCurrency } from '@/lib/utils'
 import { getApiErrorMessage } from '@/lib/errors'
 import { Combobox } from '@/components/ui/Combobox'
+import { CustomerSuggestions } from '@/components/invoices/CustomerSuggestions'
 import { ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/States'
 import { useUnsavedChangesGuard } from '@/hooks/useUiHelpers'
 import { toast } from 'sonner'
@@ -306,6 +307,26 @@ export const CreateInvoicePage: React.FC = () => {
     productInputRef.current?.focus()
   }
 
+  // Only ever called from a click on a suggestion card
+  const handleAddSuggestion = (s: ProductSuggestion) => {
+    const item: LineItem = {
+      id: newId(),
+      product_id: s.product_id,
+      product_name: s.product_name,
+      sku: s.sku || undefined,
+      quantity: String(Number(s.suggested_quantity)),
+      unit_price: String(Number(s.unit_price)),
+      discount: 0,
+    }
+    setItems((prev) => [...prev, item])
+    setErrors((e) => ({ ...e, items: undefined }))
+    setAnnouncement(`Added ${item.quantity} ${s.unit} of ${item.product_name}. ${items.length + 1} products on this invoice.`)
+  }
+  const addedProductIds = useMemo(
+    () => new Set(items.map((i) => i.product_id).filter((id): id is string => Boolean(id))),
+    [items]
+  )
+
   const addOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -366,6 +387,7 @@ export const CreateInvoicePage: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ['invoices'] })
     queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
     queryClient.invalidateQueries({ queryKey: ['customers'] })
+    queryClient.invalidateQueries({ queryKey: ['customerSuggestions'] })
     queryClient.invalidateQueries({ queryKey: ['invoiceDetails'] })
     queryClient.invalidateQueries({ queryKey: ['invoiceToEdit', editId] })
     toast.success(`Invoice ${data.invoice_number} ${verb}.`)
@@ -491,7 +513,7 @@ export const CreateInvoicePage: React.FC = () => {
           <span className="flex items-center gap-3 flex-wrap">
             {isEditMode ? 'Edit invoice' : 'Create invoice'}
             {isEditMode && existingInvoice && (
-              <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-[#EAF1FF] text-[#1E4DD8] border border-[#2F66F6]/20">
+              <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-primary-soft text-primary-ink border border-primary/20">
                 {existingInvoice.invoice_number}
               </span>
             )}
@@ -505,15 +527,15 @@ export const CreateInvoicePage: React.FC = () => {
         actions={
           <>
             {isEditMode && existingInvoice && (
-              <span className="text-[12px] text-[#4B5563]">
+              <span className="text-[12px] text-ink-secondary">
                 Status:{' '}
-                <strong className="font-semibold text-[#111827]">
+                <strong className="font-semibold text-ink">
                   {STATUS_LABEL[existingInvoice.status] || existingInvoice.status}
                 </strong>
               </span>
             )}
             {isDirty && !isCancelled && (
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FFF8EC] text-[#7C4A03] border border-[#FCD9A8]">
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-warning-soft text-warning-ink border border-warning-line">
                 Unsaved changes
               </span>
             )}
@@ -522,7 +544,7 @@ export const CreateInvoicePage: React.FC = () => {
       />
 
       {isCancelled && (
-        <div role="status" className="rounded-[14px] border border-[#FBC4CF] bg-[#FFF1F3] p-4 flex items-center gap-3 text-[#9F1239]">
+        <div role="status" className="rounded-[14px] border border-danger-line bg-danger-soft p-4 flex items-center gap-3 text-danger-ink">
           <AlertTriangle className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
           <p className="text-[13px]">
             <strong className="font-semibold">This invoice is cancelled.</strong> It can be viewed but not changed.
@@ -538,10 +560,10 @@ export const CreateInvoicePage: React.FC = () => {
         <div className="xl:col-span-8 flex flex-col gap-5">
           {/* 1. Customer */}
           <section aria-labelledby="customer-heading" className="card p-5 sm:p-6">
-            <h2 id="customer-heading" className="text-[15px] font-bold text-[#111827]">
-              <span className="text-[#2F66F6] mr-1.5">1</span>Customer
+            <h2 id="customer-heading" className="text-[15px] font-bold text-ink">
+              <span className="text-primary-accent mr-1.5">1</span>Customer
             </h2>
-            <p className="text-[12px] text-[#6B7280] mt-0.5 mb-4">
+            <p className="text-[12px] text-ink-muted mt-0.5 mb-4">
               Start typing to pick an existing customer, or enter a new shop name.
             </p>
 
@@ -561,14 +583,14 @@ export const CreateInvoicePage: React.FC = () => {
                 getLabel={(c) => c.name}
                 renderOption={(c) => (
                   <>
-                    <span className="font-semibold text-[#111827]">{c.name}</span>
-                    <span className="text-[11px] text-[#6B7280]">{c.area}</span>
+                    <span className="font-semibold text-ink">{c.name}</span>
+                    <span className="text-[11px] text-ink-muted">{c.area}</span>
                   </>
                 )}
                 suppressList={Boolean(selectedCustomerId)}
                 noMatchText={(t) => (
                   <>
-                    No match. <strong className="text-[#111827]">{t}</strong> will be added as a new customer.
+                    No match. <strong className="text-ink">{t}</strong> will be added as a new customer.
                   </>
                 )}
                 placeholder="e.g. Vinayaka Sanitary"
@@ -608,7 +630,7 @@ export const CreateInvoicePage: React.FC = () => {
 
               <div>
                 <label htmlFor={ids.notes} className="field-label">
-                  Notes / reference <span className="font-normal text-[#6B7280]">(optional)</span>
+                  Notes / reference <span className="font-normal text-ink-muted">(optional)</span>
                 </label>
                 <input
                   id={ids.notes}
@@ -623,15 +645,25 @@ export const CreateInvoicePage: React.FC = () => {
             </div>
           </section>
 
+          {!isCancelled && (
+            <CustomerSuggestions
+              customerId={selectedCustomerId}
+              isNewCustomer={!selectedCustomerId && shopName.trim() !== ''}
+              addedProductIds={addedProductIds}
+              disabled={locked}
+              onAdd={handleAddSuggestion}
+            />
+          )}
+
           {/* 2. Add products */}
           {!isCancelled && (
             <section aria-labelledby="add-heading" className="card p-5 sm:p-6">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 id="add-heading" className="text-[15px] font-bold text-[#111827]">
-                    <span className="text-[#2F66F6] mr-1.5">2</span>Add products
+                  <h2 id="add-heading" className="text-[15px] font-bold text-ink">
+                    <span className="text-primary-accent mr-1.5">2</span>Add products
                   </h2>
-                  <p className="text-[12px] text-[#6B7280] mt-0.5 mb-4">
+                  <p className="text-[12px] text-ink-muted mt-0.5 mb-4">
                     Pick a product, set quantity and price, then press <kbd className="font-mono text-[11px]">Enter</kbd> or Add.
                   </p>
                 </div>
@@ -657,10 +689,10 @@ export const CreateInvoicePage: React.FC = () => {
                     renderOption={(p) => (
                       <>
                         <span className="min-w-0">
-                          <span className="block font-semibold text-[#111827] truncate">{p.name}</span>
-                          {p.sku && <span className="block text-[10.5px] text-[#6B7280]">{p.sku}</span>}
+                          <span className="block font-semibold text-ink truncate">{p.name}</span>
+                          {p.sku && <span className="block text-[10.5px] text-ink-muted">{p.sku}</span>}
                         </span>
-                        <span className="font-bold text-[#1E4DD8] font-mono whitespace-nowrap">
+                        <span className="font-bold text-primary-ink font-mono whitespace-nowrap">
                           {formatCurrency(p.selling_price)}
                         </span>
                       </>
@@ -743,12 +775,12 @@ export const CreateInvoicePage: React.FC = () => {
           {/* 3. Line items */}
           <section aria-labelledby="items-heading" className="card p-5 sm:p-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-              <h2 id="items-heading" className="text-[15px] font-bold text-[#111827]">
-                <span className="text-[#2F66F6] mr-1.5">3</span>Products on this invoice{' '}
-                <span className="text-[#6B7280] font-semibold">({items.length})</span>
+              <h2 id="items-heading" className="text-[15px] font-bold text-ink">
+                <span className="text-primary-accent mr-1.5">3</span>Products on this invoice{' '}
+                <span className="text-ink-muted font-semibold">({items.length})</span>
               </h2>
               {items.length > 0 && !isCancelled && (
-                <span className="text-[12px] text-[#6B7280]">Quantities and prices can be edited below.</span>
+                <span className="text-[12px] text-ink-muted">Quantities and prices can be edited below.</span>
               )}
             </div>
 
@@ -756,17 +788,17 @@ export const CreateInvoicePage: React.FC = () => {
               <div
                 className={cn(
                   'w-full py-8 rounded-[14px] border border-dashed flex flex-col items-center justify-center gap-1 text-center',
-                  errors.items ? 'border-[#E11D48] bg-[#FFF8F9]' : 'border-[#D1D5DB] bg-[#F9FAFB]'
+                  errors.items ? 'border-danger bg-danger-soft' : 'border-line-hover bg-surface-sunken'
                 )}
               >
-                <Package className="w-6 h-6 text-[#6B7280]" aria-hidden="true" />
-                <span className="text-[13px] font-semibold text-[#111827]">No products added yet</span>
-                <span className={cn('text-[12px]', errors.items ? 'text-[#BE123C] font-medium' : 'text-[#6B7280]')} role={errors.items ? 'alert' : undefined}>
+                <Package className="w-6 h-6 text-ink-muted" aria-hidden="true" />
+                <span className="text-[13px] font-semibold text-ink">No products added yet</span>
+                <span className={cn('text-[12px]', errors.items ? 'text-danger-ink font-medium' : 'text-ink-muted')} role={errors.items ? 'alert' : undefined}>
                   {errors.items || 'Use “Add products” above to build the invoice.'}
                 </span>
               </div>
             ) : (
-              <div className="border border-[#EEF0F4] rounded-[12px] overflow-hidden">
+              <div className="border border-line rounded-[12px] overflow-hidden">
                 <div className="max-h-[420px] overflow-auto">
                   <table className="w-full text-left text-[12.5px] min-w-[560px]">
                     <caption className="sr-only">Products on this invoice</caption>
@@ -781,14 +813,14 @@ export const CreateInvoicePage: React.FC = () => {
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EEF0F4]">
+                    <tbody className="divide-y divide-line">
                       {items.map((it) => {
                         const lineError = errors.lines?.[it.id]
                         return (
-                          <tr key={it.id} className={cn('align-top', lineError ? 'bg-[#FFF8F9]' : 'hover:bg-[#FAFBFC]')}>
-                            <td className="py-2.5 px-3 font-semibold text-[#111827]">
+                          <tr key={it.id} className={cn('align-top', lineError ? 'bg-danger-soft' : 'hover:bg-surface-muted')}>
+                            <td className="py-2.5 px-3 font-semibold text-ink">
                               {it.product_name}
-                              {it.sku && <span className="block text-[10.5px] text-[#6B7280] font-normal">{it.sku}</span>}
+                              {it.sku && <span className="block text-[10.5px] text-ink-muted font-normal">{it.sku}</span>}
                               {lineError && (
                                 <span id={`line-err-${it.id}`} className="block field-error">
                                   {lineError}
@@ -796,12 +828,12 @@ export const CreateInvoicePage: React.FC = () => {
                               )}
                             </td>
                             <td className="py-2 px-2 text-center">
-                              <div className="inline-flex items-center gap-1 bg-[#F9FAFB] border border-[#E2E5EB] rounded-lg p-0.5">
+                              <div className="inline-flex items-center gap-1 bg-surface-sunken border border-line-strong rounded-lg p-0.5">
                                 <button
                                   type="button"
                                   disabled={locked || (num(it.quantity) || 0) <= 1}
                                   onClick={() => stepQty(it, -1)}
-                                  className="w-7 h-7 rounded flex items-center justify-center text-[#4B5563] hover:bg-white hover:text-[#111827] disabled:opacity-40"
+                                  className="w-7 h-7 rounded flex items-center justify-center text-ink-secondary hover:bg-surface hover:text-ink disabled:opacity-40"
                                   aria-label={`Decrease quantity of ${it.product_name}`}
                                 >
                                   <Minus className="w-3 h-3" aria-hidden="true" />
@@ -818,13 +850,13 @@ export const CreateInvoicePage: React.FC = () => {
                                   aria-label={`Quantity of ${it.product_name}`}
                                   aria-invalid={lineError ? true : undefined}
                                   aria-describedby={lineError ? `line-err-${it.id}` : undefined}
-                                  className="focus-ring-none w-14 text-center text-[12.5px] font-semibold text-[#111827] bg-transparent outline-none rounded focus:bg-white"
+                                  className="focus-ring-none w-14 text-center text-[12.5px] font-semibold text-ink bg-transparent outline-none rounded focus:bg-surface"
                                 />
                                 <button
                                   type="button"
                                   disabled={locked}
                                   onClick={() => stepQty(it, 1)}
-                                  className="w-7 h-7 rounded flex items-center justify-center text-[#4B5563] hover:bg-white hover:text-[#111827] disabled:opacity-40"
+                                  className="w-7 h-7 rounded flex items-center justify-center text-ink-secondary hover:bg-surface hover:text-ink disabled:opacity-40"
                                   aria-label={`Increase quantity of ${it.product_name}`}
                                 >
                                   <Plus className="w-3 h-3" aria-hidden="true" />
@@ -845,7 +877,7 @@ export const CreateInvoicePage: React.FC = () => {
                                 className="field-input h-8 w-28 text-right px-2 ml-auto"
                               />
                             </td>
-                            <td className="py-2.5 px-3 text-right font-bold text-[#111827] font-mono whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-right font-bold text-ink font-mono whitespace-nowrap">
                               {formatCurrency(lineTotal(it))}
                             </td>
                             <td className="py-2 px-2 text-center">
@@ -869,12 +901,12 @@ export const CreateInvoicePage: React.FC = () => {
             )}
 
             {/* Extra charges */}
-            <fieldset className="mt-5 pt-4 border-t border-[#EEF0F4]" disabled={locked}>
+            <fieldset className="mt-5 pt-4 border-t border-line" disabled={locked}>
               <legend className="sr-only">Extra charges</legend>
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                 <div className="md:col-span-8">
                   <label htmlFor={ids.extraDesc} className="field-label">
-                    Extra charges <span className="font-normal text-[#6B7280]">(optional)</span>
+                    Extra charges <span className="font-normal text-ink-muted">(optional)</span>
                   </label>
                   <input
                     id={ids.extraDesc}
@@ -919,45 +951,45 @@ export const CreateInvoicePage: React.FC = () => {
         {/* Summary */}
         <aside aria-labelledby="summary-heading" className="xl:col-span-4 xl:sticky xl:top-0 card p-5 sm:p-6 flex flex-col gap-6">
           <div>
-            <h2 id="summary-heading" className="text-[15px] font-bold text-[#111827] mb-4">
+            <h2 id="summary-heading" className="text-[15px] font-bold text-ink mb-4">
               Invoice summary
             </h2>
 
             <dl className="flex flex-col gap-2.5 text-[13px]">
               <div className="flex items-center justify-between">
-                <dt className="text-[#4B5563]">
-                  Products <span className="text-[#6B7280]">({items.length} lines · {totalQty.toLocaleString('en-IN')} qty)</span>
+                <dt className="text-ink-secondary">
+                  Products <span className="text-ink-muted">({items.length} lines · {totalQty.toLocaleString('en-IN')} qty)</span>
                 </dt>
-                <dd className="font-semibold text-[#111827] font-mono">{formatCurrency(productSubtotal)}</dd>
+                <dd className="font-semibold text-ink font-mono">{formatCurrency(productSubtotal)}</dd>
               </div>
               <div className="flex items-center justify-between">
-                <dt className="text-[#4B5563]">Extra charges</dt>
-                <dd className="font-semibold text-[#111827] font-mono">{formatCurrency(extraCharges)}</dd>
+                <dt className="text-ink-secondary">Extra charges</dt>
+                <dd className="font-semibold text-ink font-mono">{formatCurrency(extraCharges)}</dd>
               </div>
               <div className="flex items-center justify-between">
-                <dt className="text-[#4B5563]">
-                  GST <span className="text-[#6B7280]">(not applied)</span>
+                <dt className="text-ink-secondary">
+                  GST <span className="text-ink-muted">(not applied)</span>
                 </dt>
-                <dd className="font-semibold text-[#111827] font-mono">{formatCurrency(0)}</dd>
+                <dd className="font-semibold text-ink font-mono">{formatCurrency(0)}</dd>
               </div>
-              <div className="border-t border-dashed border-[#E2E5EB] mt-2 pt-3 flex items-end justify-between gap-3">
-                <dt className="text-[13px] font-semibold text-[#111827]">Grand total</dt>
-                <dd className="text-[28px] font-bold text-[#1E4DD8] tracking-tight font-mono leading-none" aria-live="polite">
+              <div className="border-t border-dashed border-line-strong mt-2 pt-3 flex items-end justify-between gap-3">
+                <dt className="text-[13px] font-semibold text-ink">Grand total</dt>
+                <dd className="text-[28px] font-bold text-primary-ink tracking-tight font-mono leading-none" aria-live="polite">
                   {formatCurrency(grandTotal)}
                 </dd>
               </div>
             </dl>
-            <p className="text-[11.5px] text-[#6B7280] mt-2">Wholesale invoices are billed without GST.</p>
+            <p className="text-[11.5px] text-ink-muted mt-2">Wholesale invoices are billed without GST.</p>
 
             {isEditMode && existingInvoice && Number(existingInvoice.amount_paid) > 0 && (
-              <dl className="mt-4 p-3 bg-[#F9FAFB] rounded-[10px] border border-[#EEF0F4] text-[12.5px] flex flex-col gap-1">
-                <div className="flex justify-between text-[#4B5563]">
+              <dl className="mt-4 p-3 bg-surface-sunken rounded-[10px] border border-line text-[12.5px] flex flex-col gap-1">
+                <div className="flex justify-between text-ink-secondary">
                   <dt>Already paid</dt>
-                  <dd className="font-semibold text-[#15803D] font-mono">{formatCurrency(existingInvoice.amount_paid)}</dd>
+                  <dd className="font-semibold text-success-ink font-mono">{formatCurrency(existingInvoice.amount_paid)}</dd>
                 </div>
-                <div className="flex justify-between font-bold text-[#111827]">
+                <div className="flex justify-between font-bold text-ink">
                   <dt>Balance after changes</dt>
-                  <dd className="text-[#1E4DD8] font-mono">
+                  <dd className="text-primary-ink font-mono">
                     {formatCurrency(Math.max(0, grandTotal - Number(existingInvoice.amount_paid)))}
                   </dd>
                 </div>
@@ -966,7 +998,7 @@ export const CreateInvoicePage: React.FC = () => {
 
             {/* Invoice type */}
             <fieldset className="mt-6" disabled={locked}>
-              <legend className="text-[13px] font-bold text-[#111827] mb-2.5">Invoice type</legend>
+              <legend className="text-[13px] font-bold text-ink mb-2.5">Invoice type</legend>
               <div className="flex flex-col gap-2.5">
                 {(
                   [
@@ -977,8 +1009,8 @@ export const CreateInvoicePage: React.FC = () => {
                   <label
                     key={opt.value}
                     className={cn(
-                      'p-3.5 rounded-[12px] border flex items-start gap-3 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#2F66F6]',
-                      invoiceType === opt.value ? 'border-[#2F66F6] bg-[#EAF1FF]' : 'border-[#E2E5EB] bg-white hover:bg-[#F9FAFB]',
+                      'p-3.5 rounded-[12px] border flex items-start gap-3 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary',
+                      invoiceType === opt.value ? 'border-primary bg-primary-soft' : 'border-line-strong bg-surface hover:bg-surface-sunken',
                       locked && 'opacity-60 cursor-not-allowed'
                     )}
                   >
@@ -988,11 +1020,11 @@ export const CreateInvoicePage: React.FC = () => {
                       value={opt.value}
                       checked={invoiceType === opt.value}
                       onChange={() => setInvoiceType(opt.value)}
-                      className="mt-0.5 w-4 h-4 accent-[#2F66F6]"
+                      className="mt-0.5 w-4 h-4 accent-primary"
                     />
                     <span>
-                      <span className="block text-[13px] font-bold text-[#111827]">{opt.title}</span>
-                      <span className="block text-[11.5px] text-[#4B5563]">{opt.desc}</span>
+                      <span className="block text-[13px] font-bold text-ink">{opt.title}</span>
+                      <span className="block text-[11.5px] text-ink-secondary">{opt.desc}</span>
                     </span>
                   </label>
                 ))}
@@ -1006,7 +1038,7 @@ export const CreateInvoicePage: React.FC = () => {
               disabled={isSubmitting || isCancelled}
               aria-busy={isSubmitting}
               onClick={handleSubmitInvoice}
-              className="btn-primary w-full h-[46px] text-[14px] shadow-md shadow-blue-500/20"
+              className="btn-primary w-full h-[46px] text-[14px] shadow-md shadow-primary/20"
             >
               {isSubmitting ? (
                 <Spinner className="w-4 h-4 border-white border-t-transparent" label="Saving" />
@@ -1028,7 +1060,7 @@ export const CreateInvoicePage: React.FC = () => {
               </button>
             )}
 
-            <p className="flex items-center justify-center gap-1.5 text-[11.5px] text-[#6B7280] pt-1">
+            <p className="flex items-center justify-center gap-1.5 text-[11.5px] text-ink-muted pt-1">
               <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
                 Save with <kbd className="font-mono">Ctrl</kbd>+<kbd className="font-mono">S</kbd>

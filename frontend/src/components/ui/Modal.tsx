@@ -91,7 +91,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-[#0F172A]/50 backdrop-blur-[2px] overflow-y-auto p-3 sm:p-6 flex justify-center items-start sm:items-center animate-fade-in"
+      className="fixed inset-0 z-50 bg-overlay/50 backdrop-blur-[2px] overflow-y-auto p-3 sm:p-6 flex justify-center items-start sm:items-center animate-fade-in"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) onClose()
       }}
@@ -104,20 +104,20 @@ export const Modal: React.FC<ModalProps> = ({
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
         className={cn(
-          'bg-white rounded-[22px] w-full shadow-2xl border border-[#EEF0F4] my-auto flex flex-col max-h-[92vh] outline-none modal-animate-enter',
+          'bg-surface rounded-[22px] w-full shadow-2xl border border-line my-auto flex flex-col max-h-[92vh] outline-none modal-animate-enter',
           SIZES[size]
         )}
       >
-        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-[#EEF0F4]">
+        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-line">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 id={titleId} className="text-[17px] font-bold text-[#111827] tracking-tight">
+              <h2 id={titleId} className="text-[17px] font-bold text-ink tracking-tight">
                 {title}
               </h2>
               {headerExtra}
             </div>
             {description && (
-              <p id={descId} className="text-[12px] text-[#6B7280] mt-0.5">
+              <p id={descId} className="text-[12px] text-ink-muted mt-0.5">
                 {description}
               </p>
             )}
@@ -134,7 +134,7 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
         <div className="px-6 py-5 overflow-y-auto min-h-0">{children}</div>
         {footer && (
-          <div className="px-6 py-4 border-t border-[#EEF0F4] bg-[#FAFBFC] rounded-b-[22px] flex flex-wrap items-center justify-end gap-2.5">
+          <div className="px-6 py-4 border-t border-line bg-surface-muted rounded-b-[22px] flex flex-wrap items-center justify-end gap-2.5">
             {footer}
           </div>
         )}

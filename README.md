@@ -46,6 +46,9 @@ Recreated with pixel-perfect visual fidelity directly from the five original SVG
 **BB_EXL** is an enterprise-grade wholesale billing and customer relationship ERP engineered for **Sri Laxmi Gayatri Traders** (sanitary ware, plumbing, pipe fittings, and trading). It replaces manual billing spreadsheets and paper books with an automated, synchronized, and audit-logged ecosystem:
 
 - **Exact Blueprint Fidelity**: Every layout, font size, border radius, badge style, color code (`#2F66F6` brand blue, `#1B2559` dark navy gradient, `#F7F8FA` background), and spacing matches the designer blueprints.
+- **Light, Dark and System themes**: Dark is the default for new users; the choice is saved on the PC. Colours are design tokens (CSS variables in `frontend/src/index.css`, exposed as Tailwind colours such as `bg-surface`, `text-ink-muted`, `border-line`), and printing always uses ink-friendly light colours.
+- **Hamburger navigation**: The menu button in the header opens a navigation drawer (Dashboard, Customers, Products, Invoices, Create Invoice, Settings, Logout, theme switcher and invoice export) on every screen size.
+- **Customer product suggestions**: When a customer is chosen on the invoice editor, the products they buy most often are suggested with short explanations; one click adds a product with the usual quantity. Ranked from the local invoice history only; see [docs/PRODUCT_SUGGESTIONS.md](docs/PRODUCT_SUGGESTIONS.md).
 - **Strict Indian GST Compliance**: Automatic intra-state (Telangana `36` → `36`: 50% CGST + 50% SGST) vs inter-state (100% IGST) computation.
 - **Financial-Grade Math**: Uses Python `Decimal` and PostgreSQL `NUMERIC(12, 2)` throughout the backend to guarantee zero floating-point rounding errors.
 - **Immutable Historical Records**: Line item snapshots protect issued invoices from changes even if catalog master rates change later.
