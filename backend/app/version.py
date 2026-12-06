@@ -6,4 +6,4 @@ older installs wrote VERSION="1.0.0" into their .env, which must not mask the
 version of the build that is actually running.
 """
 
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
