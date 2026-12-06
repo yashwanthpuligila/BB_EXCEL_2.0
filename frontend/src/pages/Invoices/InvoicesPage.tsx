@@ -684,6 +684,25 @@ export const InvoicesPage: React.FC = () => {
               </div>
             )}
 
+            {(fullInvoiceData?.custom_fields?.length ?? 0) > 0 && (
+              <div className="border border-line rounded-[14px] p-4">
+                <span className="text-[11px] font-bold text-ink-muted uppercase tracking-wider block mb-2">Additional details</span>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-[12.5px]">
+                  {fullInvoiceData!.custom_fields!.map((f) => (
+                    <div key={f.key} className="min-w-0">
+                      <dt className="text-ink-muted">
+                        {f.label}
+                        {!f.show_on_pdf && <span className="ml-1 text-[10.5px]">(not printed)</span>}
+                      </dt>
+                      <dd className="font-semibold text-ink whitespace-pre-line break-words">
+                        {f.type === 'checkbox' ? (f.value === 'true' ? 'Yes' : 'No') : f.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+
             <div className="border border-accent-line bg-accent-soft rounded-[14px] p-4">
               <span className="text-[11px] font-bold text-accent-ink uppercase tracking-wider block mb-1">Amount in words</span>
               <span className="text-[13px] font-bold text-accent-ink leading-snug">{amountToWordsINR(viewInvoice.grand_total)}</span>

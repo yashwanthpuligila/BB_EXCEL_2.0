@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.models.audit import ImportJob, InvoiceAuditLog
 from app.models.customer import Customer
 from app.models.invoice import Invoice, InvoiceItem
+from app.models.invoice_form import InvoiceCustomFieldValue, InvoiceFormLayout
 from app.models.payment import Payment
 from app.models.product import Product, ProductCategory
 from app.models.settings import BusinessSettings
@@ -31,6 +32,7 @@ BUSINESS_TABLES = [
     ("payments", Payment),
     ("invoice_audit_logs", InvoiceAuditLog),
     ("invoice_items", InvoiceItem),
+    ("invoice_custom_field_values", InvoiceCustomFieldValue),
     ("invoices", Invoice),
     ("import_jobs", ImportJob),
     ("products", Product),
@@ -69,7 +71,7 @@ def _backup_sqlite(db: Session, target: Path) -> Path:
 def _backup_rows_as_json(db: Session, target: Path, full: bool) -> Path:
     models = [m for _, m in BUSINESS_TABLES] + [BusinessSettings]
     if full:
-        models += [User, Invitation]
+        models += [InvoiceFormLayout, User, Invitation]
     dump = {}
     for model in models:
         cols = [c.name for c in model.__table__.columns]
@@ -94,9 +96,9 @@ def count_business_records(db: Session) -> dict[str, int]:
 
 def reset_business_data(db: Session, acting_admin: User, full: bool = False) -> dict:
     """
-    Back up, then delete all business records. Users are kept. With full=True the company
-    details are cleared too, and every other user account and pending invitation is removed;
-    the administrator performing the reset is always kept.
+    Back up, then delete all business records. Users and invoice form layouts are kept. With
+    full=True the company details and invoice form layouts are cleared too, and every other user
+    account and pending invitation is removed; the administrator performing the reset is always kept.
     """
     backup_path = create_backup(db, full)
 
@@ -116,6 +118,8 @@ def reset_business_data(db: Session, acting_admin: User, full: bool = False) -> 
                     setattr(row, col.name, default if not callable(default) else None)
             else:
                 db.add(BusinessSettings(id=1))
+            # Invoice form layouts (the business default and every user's own) go with a full reset.
+            deleted["invoice_form_layouts"] = db.execute(delete(InvoiceFormLayout)).rowcount or 0
             others = [u.id for u in db.query(User.id).filter(User.id != acting_admin.id).all()]
             if others:
                 db.execute(delete(UserSession).where(UserSession.user_id.in_(others)))

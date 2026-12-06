@@ -97,10 +97,19 @@ def export_invoices_to_excel(invoices: list[Invoice]) -> bytes:
     ws = wb.active
     ws.title = "Invoices"
 
-    headers = ["Invoice #", "Date", "Customer", "Area", "Type", "Status", "Subtotal (₹)", "Tax Amount (₹)", "Extra Charges (₹)", "Grand Total (₹)", "Amount Paid (₹)", "Balance Due (₹)"]
+    from app.services.invoice_form_service import display_value
+
+    headers = ["Invoice #", "Date", "Customer", "Area", "Type", "Status", "Subtotal (₹)", "Tax Amount (₹)", "Extra Charges (₹)", "Grand Total (₹)", "Amount Paid (₹)", "Balance Due (₹)", "Additional details"]
     ws.append(headers)
 
     for inv in invoices:
+        # Custom field values, all of them (including those not printed on the PDF): "Label: value; ..."
+        extra = "; ".join(
+            f"{v.label}: {display_value(v.field_type, v.value)}".replace(chr(10), " ")
+            for v in (inv.custom_field_values or [])
+        )
+        if extra[:1] in ("=", "+", "-", "@"):
+            extra = "'" + extra  # never let a typed value become a spreadsheet formula
         ws.append([
             inv.invoice_number,
             inv.invoice_date.strftime("%Y-%m-%d"),
@@ -113,7 +122,8 @@ def export_invoices_to_excel(invoices: list[Invoice]) -> bytes:
             float(inv.extra_charges),
             float(inv.grand_total),
             float(inv.amount_paid),
-            float(inv.balance_due)
+            float(inv.balance_due),
+            extra,
         ])
 
     format_excel_sheet(ws, "Invoices")

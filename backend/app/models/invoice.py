@@ -58,6 +58,12 @@ class Invoice(Base):
     items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceItem.created_at")
     payments = relationship("Payment", back_populates="invoice", cascade="all, delete-orphan")
     audit_logs = relationship("InvoiceAuditLog", back_populates="invoice", cascade="all, delete-orphan")
+    custom_field_values = relationship(
+        "InvoiceCustomFieldValue",
+        back_populates="invoice",
+        cascade="all, delete-orphan",
+        order_by="(InvoiceCustomFieldValue.sort_order, InvoiceCustomFieldValue.field_key)",
+    )
 
 class InvoiceItem(Base):
     __tablename__ = "invoice_items"
