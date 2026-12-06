@@ -10,29 +10,36 @@ Tests:
 6. Excel export
 """
 
+import os
 import sys
 import json
 import time
 import urllib.request
 
-BASE_URL = "http://localhost:8000/api"
+# Set BB_EXL_BASE_URL (e.g. http://127.0.0.1:8765/api) to test an instance on another port
+BASE_URL = os.environ.get("BB_EXL_BASE_URL", "http://localhost:8000/api").rstrip("/")
 
 def main():
     print("Running BB_EXL Integration Tests against running local stack...")
 
-    # 1. Resolve Admin Password
-    import os
+    # 1. Resolve Admin Password: BB_EXL_ADMIN_PASSWORD, else INITIAL_ADMIN_PASSWORD from the
+    #    active BB_EXL .env (bb_exl_paths lives in the project root, one level above scripts/)
     from pathlib import Path
-    password = os.environ.get("INITIAL_ADMIN_PASSWORD", "admin123")
-    try:
-        import bb_exl_paths
-        active_env = bb_exl_paths.resolve_active_env_file()
-        if active_env.exists():
-            for line in active_env.read_text(encoding="utf-8").splitlines():
-                if line.startswith("INITIAL_ADMIN_PASSWORD="):
-                    password = line.split("=", 1)[1].strip().strip('"').strip("'")
-    except Exception:
-        pass
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    password = os.environ.get("BB_EXL_ADMIN_PASSWORD") or os.environ.get("INITIAL_ADMIN_PASSWORD")
+    if not password:
+        try:
+            import bb_exl_paths
+            active_env = bb_exl_paths.resolve_active_env_file()
+            if active_env.exists():
+                for line in active_env.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("INITIAL_ADMIN_PASSWORD="):
+                        password = line.split("=", 1)[1].strip().strip('"').strip("'")
+        except Exception as e:
+            print(f"[WARN] Could not read the BB_EXL .env file: {e}")
+    if not password:
+        print("[FAIL] Admin password not found: set BB_EXL_ADMIN_PASSWORD or run with the release's LOCALAPPDATA.")
+        sys.exit(1)
 
     # 1. Login
     login_url = f"{BASE_URL}/auth/login"

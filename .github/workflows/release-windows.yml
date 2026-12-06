@@ -80,6 +80,9 @@ jobs:
           tag_name: v${{ steps.version.outputs.value }}
           body_path: release-notes.md
           generate_release_notes: true
+          # Created as a draft: download and test these exact files, then publish with
+          #   gh release edit v<version> --draft=false --latest
+          draft: true
           files: |
             dist/BB_EXCEL.Setup.${{ steps.version.outputs.value }}.exe
             dist/BB_EXCEL.${{ steps.version.outputs.value }}.Windows.zip

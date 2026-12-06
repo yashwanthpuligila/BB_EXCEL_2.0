@@ -2,15 +2,19 @@
 """
 BB_EXL 2.0 Packaged Release Regression Test Suite
 Validates the actual standalone packaged executable on loopback http://localhost:8000.
+Set BB_EXL_BASE_URL (e.g. http://127.0.0.1:8765/api) to test an instance on another port.
 """
 
+import os
 import sys
 import time
 import requests
 import json
 from pathlib import Path
 
-BASE_URL = "http://localhost:8000/api"
+BASE_URL = os.environ.get("BB_EXL_BASE_URL", "http://localhost:8000/api").rstrip("/")
+# The app itself (frontend) is served from the same address, without /api
+APP_URL = BASE_URL[: -len("/api")] if BASE_URL.endswith("/api") else BASE_URL
 
 def read_admin_password() -> str:
     """
@@ -161,8 +165,8 @@ def run_tests():
     print("       -> PDF generation test PASSED")
 
     # 10. Frontend Assets Delivery
-    print("\n[10/10] Testing Frontend SPA delivery (http://localhost:8000)...")
-    res = session.get("http://localhost:8000/", timeout=5)
+    print(f"\n[10/10] Testing Frontend SPA delivery ({APP_URL})...")
+    res = session.get(f"{APP_URL}/", timeout=5)
     assert res.status_code == 200, f"Frontend root failed: {res.text}"
     assert "<!doctype html>" in res.text.lower() or "<html" in res.text.lower(), "Expected HTML response"
     print("       Frontend index.html served successfully")

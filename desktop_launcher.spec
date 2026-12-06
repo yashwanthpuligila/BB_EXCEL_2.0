@@ -158,10 +158,9 @@ hidden_imports = [
     'app.schemas.customer',
     'app.schemas.product',
     'app.schemas.invoice',
-    'app.schemas.payment',
     'app.schemas.settings',
     'app.schemas.dashboard',
-    'app.schemas.reports',
+    'app.schemas.suggestion',
     'app.schemas.invoice_form',
     'app.services',
     'app.services.seed_service',
@@ -217,6 +216,32 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 app_icon = str(project_root / 'app.ico') if (project_root / 'app.ico').exists() else None
 
+# Windows version resource (File properties -> Details), from the single source of truth
+import re as _re
+from PyInstaller.utils.win32.versioninfo import (
+    VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct, VarFileInfo, VarStruct,
+)
+_app_version = _re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', (backend_dir / 'app' / 'version.py').read_text(encoding='utf-8'), _re.M).group(1)
+_ver_tuple = tuple((list(int(x) for x in _re.findall(r'\d+', _app_version)) + [0, 0, 0, 0])[:4])
+
+
+def _version_info(exe_name, description):
+    return VSVersionInfo(
+        ffi=FixedFileInfo(filevers=_ver_tuple, prodvers=_ver_tuple, mask=0x3F, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0),
+        kids=[
+            StringFileInfo([StringTable('040904B0', [
+                StringStruct('CompanyName', 'Sri Laxmi Gayatri Traders'),
+                StringStruct('FileDescription', description),
+                StringStruct('FileVersion', _app_version),
+                StringStruct('InternalName', exe_name),
+                StringStruct('OriginalFilename', exe_name + '.exe'),
+                StringStruct('ProductName', 'BB Excel'),
+                StringStruct('ProductVersion', _app_version),
+            ])]),
+            VarFileInfo([VarStruct('Translation', [0x0409, 1200])]),
+        ],
+    )
+
 # 1. Main Windowed GUI Executable (no black CMD flash)
 exe_gui = EXE(
     pyz,
@@ -235,6 +260,7 @@ exe_gui = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=app_icon,
+    version=_version_info('BB_EXCEL', 'BB Excel'),
 )
 
 # 2. Console Executable for terminal commands (--help, --status, --stop)
@@ -255,6 +281,7 @@ exe_cli = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=app_icon,
+    version=_version_info('BB_EXCEL-cli', 'BB Excel command line'),
 )
 
 coll = COLLECT(

@@ -274,7 +274,7 @@ The application distribution includes two executables:
 To compile the standalone Windows executable and create the distribution archive:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.6.0 -CreateInstaller
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.7.0 -CreateInstaller
 ```
 
 ### The automated build pipeline:
@@ -284,23 +284,29 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.6.
 4. Stages frontend assets, scripts, and documentation using an explicit allow-list.
 5. Verifies zero `.env` files, passwords, or dev caches are packaged.
 6. Runs CLI smoke tests (`--help`, `--status`).
-7. Creates `dist/BB_EXCEL.1.6.0.Windows.zip` with SHA-256 hash.
-8. Creates `dist/BB_EXCEL.Setup.1.6.0.exe`, a per-user Windows installer that adds Start menu and optional desktop shortcuts.
+7. Creates `dist/BB_EXCEL.1.7.0.Windows.zip` with SHA-256 hash.
+8. Creates `dist/BB_EXCEL.Setup.1.7.0.exe`, a per-user Windows installer that adds Start menu and optional desktop shortcuts.
 
 ### Publishing a GitHub Release
 
-Push a version tag to publish the installer, portable ZIP, and checksums automatically:
+Push a version tag to build the installer, portable ZIP, and checksums:
 
 ```powershell
-git tag v1.6.0
-git push origin v1.6.0
+git tag v1.7.0
+git push origin v1.7.0
 ```
 
-The GitHub Actions workflow builds the release on a clean Windows runner and uploads these assets to the matching GitHub Release:
+The GitHub Actions workflow builds the release on a clean Windows runner and uploads these assets to a **draft** GitHub Release for that tag:
 
-- `BB_EXCEL.Setup.1.6.0.exe` — recommended Windows installer.
-- `BB_EXCEL.1.6.0.Windows.zip` — portable package containing `BB_EXCEL.exe`.
-- `BB_EXCEL.1.6.0.SHA256SUMS.txt` — SHA-256 integrity checksums.
+- `BB_EXCEL.Setup.1.7.0.exe` — recommended Windows installer.
+- `BB_EXCEL.1.7.0.Windows.zip` — portable package containing `BB_EXCEL.exe`.
+- `BB_EXCEL.1.7.0.SHA256SUMS.txt` — SHA-256 integrity checksums.
+
+The release notes are the matching `## [1.7.0]` section of `CHANGELOG.md`. Download the draft's assets, check them against the SHA-256 file and test them (Settings → About must show the tagged version and commit), then publish:
+
+```powershell
+gh release edit v1.7.0 --draft=false --latest
+```
 
 ---
 

@@ -2,7 +2,7 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-06
 
 ### Added
 - **Customers and products are saved from Create Invoice.** Type a new shop name and its details (phone, email, GSTIN, address, state, notes), or a new product with its details (code/SKU, category, unit, GST rate, HSN/SAC, description); they are saved to Customers and Products together with the invoice, in one transaction, so nothing is saved if the invoice is not. Existing customers and products are used as they are and never changed. New product codes are generated (ITM-0001, …) when left empty.
@@ -14,6 +14,12 @@ All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are list
 - The server refuses invoice lines with a quantity of 0 or less or a negative price.
 - Editing a product on the Products page keeps its GST rate (it used to reset it to 0).
 - Invoice GST and totals are calculated exactly as before; a product's GST rate and HSN/SAC are stored with the product.
+
+### Fixed (release audit)
+- `BB_EXCEL.exe` and `BB_EXCEL-cli.exe` now carry a Windows version resource (File properties → Details shows the version), generated from the same version number as Settings → About.
+- The Windows build no longer lists two Python modules that do not exist (`app.schemas.payment`, `app.schemas.reports`), which made every build log import errors; `app.schemas.suggestion` is now listed.
+- `scripts/test_packaged_release.py` and `scripts/test_erp_integration.py` can test an instance on any address (`BB_EXL_BASE_URL`); the last packaged-release check no longer always contacted port 8000, and the integration script finds the administrator password again (it fell back to an old default and failed to sign in).
+- Releases are now created as drafts by the Windows release workflow and published after their files have been downloaded and tested.
 
 ### Upgrading
 - Two columns (`customers.notes`, `products.hsn_code`) are added to existing SQLite and PostgreSQL databases at start-up; no existing row is changed. An Alembic revision with the same columns is included.
