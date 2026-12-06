@@ -33,12 +33,13 @@ os.environ.update({
 
 @pytest.fixture(scope="session", autouse=True)
 def isolated_database():
-    """Create the schema and seed data once per run in the throwaway database."""
+    """Create the schema, the first-run records and the test-only demo data in the throwaway database."""
     from app.core.config import settings
     from app.db.base import Base
     from app.db.session import engine, SessionLocal
     import app.models  # noqa: F401  registers all models on Base.metadata
     from app.services.seed_service import seed_initial_database
+    from demo_data import load_demo_data
 
     if settings.DATABASE_URL != _TEST_DB_URL:
         pytest.exit(
@@ -51,6 +52,7 @@ def isolated_database():
     db = SessionLocal()
     try:
         seed_initial_database(db)
+        load_demo_data(db)
     finally:
         db.close()
 

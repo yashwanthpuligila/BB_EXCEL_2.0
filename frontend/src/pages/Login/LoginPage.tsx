@@ -245,51 +245,21 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Floating UI Preview Cards matching light-login.svg */}
+          {/* Feature cards. Decorative only: no customer names, amounts or invoice numbers,
+              so a new installation never looks like it already holds someone's records. */}
           <div className="flex flex-col gap-6 relative z-10 pb-8">
-            {/* Preview Card 1: Revenue widget */}
             <div className="w-[340px] bg-surface rounded-[16px] p-5 text-ink shadow-xl border border-line interactive-card">
-              <span className="text-[12px] font-medium text-ink-muted">Total revenue</span>
-              <div className="text-[30px] font-bold text-ink mt-1 tracking-tight font-mono">
-                ₹46,620
-              </div>
-              <div className="flex items-center justify-between mt-2">
-                <span className="inline-flex items-center px-3 py-1 rounded-full text-[10px] font-semibold bg-success-soft text-success-ink border border-success/15 font-mono">
-                  ▲ 2 invoice days
-                </span>
-                {/* Mini SVG Trend Line */}
-                <svg className="w-24 h-6" viewBox="0 0 100 24" fill="none">
-                  <path
-                    d="M5 20 L30 5 L55 16 L75 22 L95 22"
-                    className="stroke-primary"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </div>
+              <span className="text-[12px] font-medium text-ink-muted">Invoices</span>
+              <div className="text-[18px] font-bold text-ink mt-1 tracking-tight">A4 GST tax invoices</div>
+              <p className="text-[12px] text-ink-muted mt-1">
+                Product suggestions from each customer's own purchase history.
+              </p>
             </div>
 
-            {/* Preview Card 2: Invoice preview widget */}
-            <div className="w-[340px] bg-surface rounded-[16px] p-4 text-ink shadow-xl border border-line ml-auto interactive-card">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-warning-soft flex items-center justify-center font-bold text-[12px] text-ink">
-                    S
-                  </div>
-                  <div>
-                    <div className="font-semibold text-[13px] text-ink">sri laxmi</div>
-                    <div className="text-[10px] text-ink-faint font-mono">INV-20260914-150742-001</div>
-                  </div>
-                </div>
-                <div className="font-bold text-[14px] text-ink font-mono">₹12,000.00</div>
-              </div>
-              <div className="flex items-center justify-between mt-3 pt-2 border-t border-line">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-primary-soft text-primary-accent font-mono">
-                  Current
-                </span>
-                <span className="text-[10px] text-ink-faint font-mono">14 Sep 2026</span>
-              </div>
+            <div className="w-[340px] bg-surface rounded-[16px] p-5 text-ink shadow-xl border border-line ml-auto interactive-card">
+              <span className="text-[12px] font-medium text-ink-muted">Your data</span>
+              <div className="text-[18px] font-bold text-ink mt-1 tracking-tight">Stored on this computer</div>
+              <p className="text-[12px] text-ink-muted mt-1">Export customers, products and invoices to Excel at any time.</p>
             </div>
           </div>
         </div>

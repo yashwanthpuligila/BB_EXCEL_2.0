@@ -248,7 +248,8 @@ $releaseScripts = Join-Path $TargetReleaseDir "scripts"
 New-Item -ItemType Directory -Path $releaseScripts -Force | Out-Null
 Copy-Item (Join-Path $ProjectRoot "scripts\migrate_docker_to_native.ps1") -Destination $releaseScripts -Force
 Copy-Item (Join-Path $ProjectRoot "scripts\setup_native_postgres.ps1") -Destination $releaseScripts -Force
-Copy-Item (Join-Path $ProjectRoot "scripts\test_erp_integration.py") -Destination $releaseScripts -Force
+# scripts\test_erp_integration.py is a developer test that creates records in the running app;
+# it is not shipped, so it can never put test customers or invoices into a user's database.
 
 # 9.4 Stage documentation
 $releaseDocs = Join-Path $TargetReleaseDir "docs"
@@ -278,7 +279,17 @@ foreach ($fb in $forbiddenFiles) {
         exit 1
     }
 }
-Write-Host "[OK] Security scan passed: Zero secrets, zero .env files, zero development caches in release." -ForegroundColor Green
+
+# A new installation must start with an empty database, so the package may not carry any
+# database file, configuration with secrets, backup, test suite or user data, at any depth.
+$releaseAudit = & $VenvPython (Join-Path $ProjectRoot "scripts\audit_release_contents.py") --dir $TargetReleaseDir --pyz-toc (Join-Path $BuildDir "desktop_launcher\PYZ-00.toc") 2>&1
+$auditExit = $LASTEXITCODE
+$releaseAudit | ForEach-Object { Write-Host "  $_" }
+if ($auditExit -ne 0) {
+    Write-Error "[SECURITY VIOLATION] Release folder contains data, secrets or test files (see above)."
+    exit 1
+}
+Write-Host "[OK] Security scan passed: Zero secrets, zero .env files, zero databases, zero test data in release." -ForegroundColor Green
 
 # ------------------------------------------------------------------------------
 # 11. Smoke Tests

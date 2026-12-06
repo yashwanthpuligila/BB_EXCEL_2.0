@@ -58,6 +58,14 @@ def create_release_zip(source_dir: Path, zip_path: Path):
             temp_zip.unlink(missing_ok=True)
             raise RuntimeError(f"Missing required distribution entry in archive: {req}")
 
+    # The archive must not carry databases, .env files, backups, test code or sample records
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from audit_release_contents import audit_zip
+    problems = audit_zip(temp_zip)
+    if problems:
+        temp_zip.unlink(missing_ok=True)
+        raise RuntimeError("Release archive failed the content audit: " + "; ".join(sorted(set(problems))))
+
     # Atomic rename
     temp_zip.replace(zip_path)
     file_size = zip_path.stat().st_size

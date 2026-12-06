@@ -11,6 +11,7 @@ import { getApiErrorMessage } from '@/lib/errors'
 import { EmptyState, ErrorState, LoadingState, PageHeader, Spinner } from '@/components/ui/States'
 import { useUnsavedChangesGuard } from '@/hooks/useUiHelpers'
 import { toast } from 'sonner'
+import { ResetBusinessData } from './ResetBusinessData'
 
 type TabId = 'business' | 'users' | 'excel' | 'db' | 'about'
 
@@ -154,6 +155,7 @@ export const SettingsPage: React.FC = () => {
     mutationFn: settingsApi.update,
     onSuccess: (saved) => {
       queryClient.setQueryData(['businessSettings'], saved)
+      queryClient.invalidateQueries({ queryKey: ['setupStatus'] })
       setSavedBusiness(JSON.stringify(pickBusiness(saved)))
       toast.success('Business profile saved.')
     },
@@ -688,6 +690,8 @@ export const SettingsPage: React.FC = () => {
               Keep a copy somewhere safe. Customers and products can be exported from the Excel tab.
             </p>
           </div>
+
+          {isAdmin && <ResetBusinessData />}
         </section>
       )}
 

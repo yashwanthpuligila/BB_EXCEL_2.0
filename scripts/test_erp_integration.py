@@ -58,10 +58,13 @@ def main():
     req = urllib.request.Request(f"{BASE_URL}/products", headers=headers)
     products_resp = json.loads(urllib.request.urlopen(req).read().decode())
     items = products_resp if isinstance(products_resp, list) else products_resp.get("items", [])
-    if not items:
-        print("[FAIL] Product catalog is empty.")
-        sys.exit(1)
-    product = items[0]
+    # A new installation has an empty catalog, so the test creates the product it needs.
+    prod_payload = json.dumps({
+        "sku": f"INT-TEST-{int(time.time())}", "name": "Integration Test Product",
+        "unit": "pcs", "selling_price": 100.0, "tax_rate": 0.0,
+    }).encode("utf-8")
+    req = urllib.request.Request(f"{BASE_URL}/products", data=prod_payload, headers=headers)
+    product = json.loads(urllib.request.urlopen(req).read().decode())
     print(f"[PASS] Product Catalog: Loaded {len(items)} items. Selected '{product['name']}' (Rs. {product['selling_price']})")
 
     # 3. Create or Fetch Test Customer

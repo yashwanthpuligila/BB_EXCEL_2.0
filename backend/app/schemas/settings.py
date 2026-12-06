@@ -37,3 +37,8 @@ class BusinessSettingsResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class ResetBusinessDataRequest(BaseModel):
+    confirm: str
+    full: bool = False

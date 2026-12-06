@@ -117,6 +117,24 @@ export const settingsApi = {
   update: (data: Partial<BusinessSettings>) =>
     api.put<BusinessSettings>('/settings', data).then((res) => res.data),
   getDatabase: () => api.get('/settings/database').then((res) => res.data),
+  getSetupStatus: () =>
+    api
+      .get<{
+        business_details_complete: boolean
+        customers: number
+        products: number
+        invoices: number
+        setup_complete: boolean
+      }>('/settings/setup-status')
+      .then((res) => res.data),
+  /** Admin only. Backs up the database, then permanently deletes business data. */
+  resetBusinessData: (confirm: string, full: boolean) =>
+    api
+      .post<{ backup_path: string; deleted: Record<string, number>; full: boolean }>('/settings/reset-business-data', {
+        confirm,
+        full,
+      })
+      .then((res) => res.data),
 }
 
 // Reports & Excel API
