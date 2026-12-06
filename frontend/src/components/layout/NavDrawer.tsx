@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { dashboardApi, reportsApi, systemApi } from '@/services/api'
 import { useAuth } from '@/hooks/useAuth'
 import { ThemeSwitcher } from './ThemeSwitcher'
+import { BUILD_LABEL } from '@/lib/buildInfo'
 
 interface NavDrawerProps {
   open: boolean
@@ -188,11 +189,9 @@ export const NavDrawer: React.FC<NavDrawerProps> = ({ open, onClose, id }) => {
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               Export invoices (.xlsx)
             </a>
-            {health?.version && (
-              <p className="text-[11px] text-ink-muted text-center" data-testid="app-version">
-                BB_EXCEL version {health.version}
-              </p>
-            )}
+            <p className="text-[11px] text-ink-muted text-center" data-testid="app-version">
+              BB_EXCEL {BUILD_LABEL}
+            </p>
           </section>
         </div>
 

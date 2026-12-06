@@ -100,6 +100,7 @@ def env(launcher, tmp_path):
          mock.patch.object(launcher, "find_edge_executable", side_effect=lambda: state.edge_exe), \
          mock.patch.object(launcher.subprocess, "Popen", side_effect=fake_popen), \
          mock.patch.object(launcher, "time", types.SimpleNamespace(time=clock.time)), \
+         mock.patch.object(launcher, "refresh_window_cache_on_upgrade", return_value=False), \
          mock.patch.object(launcher, "run_cmd") as run_cmd:
         run_cmd.return_value = types.SimpleNamespace(returncode=0)
         state.run_cmd = run_cmd
@@ -124,7 +125,7 @@ def test_edge_window_closed_by_user_uses_isolated_profile(env):
     assert env.boxes == []
     cmd = env.popen_calls[0]
     assert cmd[0] == str(env.edge_exe)
-    assert f"--app={env.launcher.FRONTEND_URL}" in cmd
+    assert f"--app={env.launcher.FRONTEND_URL}/?v={env.launcher.APP_VERSION}" in cmd
     assert any(arg.startswith("--user-data-dir=") and arg.endswith("edge_profile") for arg in cmd)
 
 

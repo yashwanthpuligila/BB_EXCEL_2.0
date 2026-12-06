@@ -2,6 +2,21 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
+## [1.4.0] - 2026-12-06
+
+### Fixed
+- **After upgrading, the app window kept showing the old interface** (permanent sidebar, Voice AI button, "PostgreSQL active") even though the new version was installed and running. The server sent the start page without a `Cache-Control` header, so the BB_EXL window's Edge profile kept a copy and reused it for days without asking the server, along with the old script bundle. Now:
+  - the start page and every app route are sent with `Cache-Control: no-cache`, and hashed `/assets/*` files are cached permanently because their names change with every build;
+  - the launcher opens the window at `/?v=<version>`, so each release starts from a page no older version can have cached;
+  - after an upgrade, the launcher clears the window's HTTP, code and GPU caches once. Sign-in, the theme choice and business data are kept;
+  - a backend left running by an older version is stopped and replaced instead of being reused;
+  - an interface that finds a newer server version reloads itself once;
+  - the installer removes the previous version's `frontend\dist` and `_internal` folders before copying new files, so old bundles can no longer linger.
+
+### Added
+- **Settings → About** shows the app version, Git commit, build date and time, whether it is a release build, and the server's version, with a warning if they differ. The navigation drawer and the sign-in page show the version and commit, for example `v1.4.0 · 1a2b3c4`. These values are built into the interface itself, so an outdated cached interface cannot show the new version.
+- The Windows build stops if the release version does not match `backend/app/version.py` and `frontend/package.json`, so the version in the app always matches the Git tag.
+
 ## [1.3.0] - 2026-12-06
 
 A fresh Windows release that packages the redesigned interface from 1.2.0: hamburger navigation drawer instead of the permanent sidebar, Light/Dark/System themes, smart product suggestions from each customer's invoice history, and the complete removal of the Voice AI assistant.
