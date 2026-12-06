@@ -79,6 +79,7 @@ def health_check():
     return {
         "status": "healthy" if connected else "degraded",
         "app": settings.PROJECT_NAME,
+        "version": settings.VERSION,
         "database": msg if connected else f"Database Error: {msg}",
         "database_connected": connected
     }

@@ -41,6 +41,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 # Local path helper
 import bb_exl_paths
+from app.version import APP_VERSION
 
 # Deterministic working directory: lock CWD to application directory when frozen
 if bb_exl_paths.is_frozen():
@@ -155,6 +156,7 @@ def print_banner():
 \____/\____/  /_____//_/|_\____//____/(_)___/   
                                                 
  Sri Laxmi Gayatri Traders — Desktop Invoice ERP (Native Windows)
+ Version {APP_VERSION}
 ========================================================================{RESET}"""
     if sys.stdout and not sys.stdout.closed:
         print(banner)
@@ -362,7 +364,6 @@ def ensure_env_file() -> Path:
 
     content = f"""# BB_EXL Local Desktop Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
-VERSION="1.2.0"
 ENVIRONMENT="production"
 
 # Database Configuration (Persistent SQLite for Standalone Desktop)

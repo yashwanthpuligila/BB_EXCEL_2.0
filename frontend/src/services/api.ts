@@ -43,7 +43,7 @@ export const authApi = {
 export const systemApi = {
   health: () =>
     api
-      .get<{ status: 'healthy' | 'degraded'; database: string; database_connected: boolean }>('/health')
+      .get<{ status: 'healthy' | 'degraded'; version?: string; database: string; database_connected: boolean }>('/health')
       .then((res) => res.data),
 }
 

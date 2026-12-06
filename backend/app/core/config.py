@@ -2,8 +2,10 @@ import os
 import sys
 import urllib.parse
 from pathlib import Path
-from typing import List
+from typing import ClassVar, List
 from pydantic_settings import BaseSettings
+
+from app.version import APP_VERSION
 
 def resolve_active_env_file() -> str | None:
     """Find the active .env file from user AppData, executable dir, or project root."""
@@ -124,7 +126,8 @@ def resolve_frontend_dist() -> Path:
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "BB_EXL — Sri Laxmi Gayatri Traders"
-    VERSION: str = "1.2.0"
+    # ClassVar: not a settings field, so a stale VERSION in an existing .env is ignored
+    VERSION: ClassVar[str] = APP_VERSION
     API_V1_STR: str = "/api"
 
     HOST: str = os.getenv("HOST", "127.0.0.1")

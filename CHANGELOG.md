@@ -2,6 +2,16 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
+## [1.3.0] - 2026-12-06
+
+A fresh Windows release that packages the redesigned interface from 1.2.0: hamburger navigation drawer instead of the permanent sidebar, Light/Dark/System themes, smart product suggestions from each customer's invoice history, and the complete removal of the Voice AI assistant.
+
+### Added
+- The app version is shown at the bottom of the navigation drawer and returned by `GET /api/health`, and the desktop launcher prints it in its banner.
+
+### Fixed
+- Installs upgraded from 1.0.0 reported version 1.0.0 because their `%LOCALAPPDATA%\BB_EXL\.env` held `VERSION="1.0.0"`. The version now always comes from the running build (`backend/app/version.py`); a `VERSION` line left in `.env` is ignored, and new configuration files no longer write one.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added
