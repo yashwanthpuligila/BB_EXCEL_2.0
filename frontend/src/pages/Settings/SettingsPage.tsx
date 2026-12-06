@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Building2, Users, FileSpreadsheet, Database, Save, UserPlus, Download, Upload, CheckCircle2, Lock } from 'lucide-react'
+import { Building2, Users, FileSpreadsheet, Database, Save, UserPlus, Download, Upload, CheckCircle2, Lock, Info } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { settingsApi, authApi, reportsApi } from '@/services/api'
+import { settingsApi, authApi, reportsApi, systemApi } from '@/services/api'
+import { BUILD_INFO, formatBuildTime } from '@/lib/buildInfo'
 import type { BusinessSettings } from '@/types'
 import { useAuth } from '@/hooks/useAuth'
 import { cn } from '@/lib/utils'
@@ -11,7 +12,7 @@ import { EmptyState, ErrorState, LoadingState, PageHeader, Spinner } from '@/com
 import { useUnsavedChangesGuard } from '@/hooks/useUiHelpers'
 import { toast } from 'sonner'
 
-type TabId = 'business' | 'users' | 'excel' | 'db'
+type TabId = 'business' | 'users' | 'excel' | 'db' | 'about'
 
 const EMPTY_BUSINESS: Partial<BusinessSettings> = {
   business_name: '',
@@ -100,6 +101,7 @@ export const SettingsPage: React.FC = () => {
         ...(isAdmin ? [{ id: 'users' as const, label: 'Users', icon: Users }] : []),
         { id: 'excel' as const, label: 'Excel import / export', icon: FileSpreadsheet },
         { id: 'db' as const, label: 'Database', icon: Database },
+        { id: 'about' as const, label: 'About', icon: Info },
       ],
     [isAdmin]
   )
@@ -264,6 +266,14 @@ export const SettingsPage: React.FC = () => {
     queryFn: settingsApi.getDatabase,
     enabled: activeTab === 'db',
   })
+
+  // ---- About ------------------------------------------------------------------
+  const { data: serverHealth } = useQuery({
+    queryKey: ['systemHealth'],
+    queryFn: systemApi.health,
+    enabled: activeTab === 'about',
+  })
+  const versionsMatch = !serverHealth?.version || serverHealth.version === BUILD_INFO.version
 
   const bizDisabled = !isAdmin || updateSettingsMutation.isPending
 
@@ -678,6 +688,60 @@ export const SettingsPage: React.FC = () => {
               Keep a copy somewhere safe. Customers and products can be exported from the Excel tab.
             </p>
           </div>
+        </section>
+      )}
+
+      {/* Tab 5: About this build */}
+      {activeTab === 'about' && (
+        <section
+          id="settings-panel-about"
+          role="tabpanel"
+          aria-labelledby="settings-tab-about"
+          className="card p-6 flex flex-col gap-6 max-w-2xl"
+        >
+          <div>
+            <h2 className="text-[15px] font-bold text-ink mb-1">About BB_EXCEL</h2>
+            <p className="text-[12px] text-ink-muted">
+              The exact build you are using. It should match the version on the GitHub release you installed.
+            </p>
+          </div>
+
+          <dl
+            data-testid="about-build"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-4 border border-line rounded-[14px] p-4 bg-surface-sunken text-[13px]"
+          >
+            <div>
+              <dt className="text-[11px] text-ink-muted">App version</dt>
+              <dd className="font-bold text-ink mt-0.5" data-testid="about-version">v{BUILD_INFO.version}</dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-ink-muted">Build</dt>
+              <dd className="font-bold text-ink mt-0.5">
+                {BUILD_INFO.release ? 'Release build' : 'Local build'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-ink-muted">Git commit</dt>
+              <dd className="font-mono font-semibold text-ink mt-0.5" data-testid="about-commit">{BUILD_INFO.commit}</dd>
+            </div>
+            <div>
+              <dt className="text-[11px] text-ink-muted">Built on</dt>
+              <dd className="font-semibold text-ink mt-0.5">{formatBuildTime()}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-[11px] text-ink-muted">Server version</dt>
+              <dd className="font-semibold text-ink mt-0.5" data-testid="about-server-version">
+                {serverHealth?.version ? `v${serverHealth.version}` : 'Checking…'}
+              </dd>
+            </div>
+          </dl>
+
+          {!versionsMatch && (
+            <p role="alert" className="text-[12.5px] font-semibold text-warning-ink">
+              This screen (v{BUILD_INFO.version}) does not match the running server (v{serverHealth?.version}). Close BB_EXCEL
+              and open it again from its shortcut.
+            </p>
+          )}
         </section>
       )}
     </div>

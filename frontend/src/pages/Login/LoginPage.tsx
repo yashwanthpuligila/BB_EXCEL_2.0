@@ -4,6 +4,7 @@ import { AlertCircle, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { useAuth, LoginError } from '@/hooks/useAuth'
 import { GoogleSignIn } from '@/components/auth/GoogleSignIn'
 import { Spinner } from '@/components/ui/States'
+import { BUILD_INFO, BUILD_LABEL } from '@/lib/buildInfo'
 
 type Pending = 'local' | 'google' | null
 
@@ -222,6 +223,9 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <p className="text-[12px] text-ink-muted">Your business records stay in your own BB_EXL database.</p>
+          <p className="text-[11px] text-ink-muted" data-testid="login-build">
+            BB_EXCEL {BUILD_LABEL} · {BUILD_INFO.release ? 'Release build' : 'Local build'}
+          </p>
         </main>
 
         {/* Right Column: Hero Banner */}

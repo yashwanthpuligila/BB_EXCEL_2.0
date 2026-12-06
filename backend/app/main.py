@@ -84,11 +84,28 @@ def health_check():
         "database_connected": connected
     }
 
+# Caching policy for the bundled frontend.
+# index.html (and every SPA route that serves it) must be revalidated on each load: without an
+# explicit Cache-Control, Edge caches it heuristically for days, so after an upgrade the app
+# window kept showing the previous interface. Hashed /assets/* files never change, so they may
+# be cached for good.
+HTML_CACHE_CONTROL = "no-cache"
+ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
+
+
+class ImmutableAssets(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = ASSET_CACHE_CONTROL
+        return response
+
+
 # Mount static frontend assets if distribution directory exists
 frontend_dist = settings.FRONTEND_DIST_DIR
 assets_dir = frontend_dist / "assets"
 if assets_dir.exists():
-    app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+    app.mount("/assets", ImmutableAssets(directory=str(assets_dir)), name="assets")
 
 @app.get("/{full_path:path}")
 async def serve_spa_frontend(full_path: str):
@@ -101,11 +118,11 @@ async def serve_spa_frontend(full_path: str):
         candidate_file = (frontend_dist / full_path).resolve()
         # Security check: ensure file path doesn't escape frontend_dist
         if candidate_file.is_file() and str(candidate_file).startswith(str(frontend_dist.resolve())):
-            return FileResponse(candidate_file)
+            return FileResponse(candidate_file, headers={"Cache-Control": HTML_CACHE_CONTROL})
 
         index_file = frontend_dist / "index.html"
         if index_file.exists():
-            return FileResponse(index_file)
+            return FileResponse(index_file, headers={"Cache-Control": HTML_CACHE_CONTROL})
 
     return {
         "message": "BB_EXL Backend API is running.",

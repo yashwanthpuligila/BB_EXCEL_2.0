@@ -28,6 +28,20 @@ Set-Location $ProjectRoot
 # Windows file names and installer metadata use the plain numeric version.
 $Version = $Version.TrimStart('v', 'V')
 
+# A release build must carry the same version the app shows on screen, so the installed app,
+# the file names and the Git tag can never disagree.
+$AppVersion = (Select-String -Path (Join-Path $ProjectRoot "backend\app\version.py") -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+$FrontendVersion = (Get-Content (Join-Path $ProjectRoot "frontend\package.json") -Raw | ConvertFrom-Json).version
+if ($Version -ne "0.0.0") {
+    if ($Version -ne $AppVersion -or $Version -ne $FrontendVersion) {
+        Write-Error "[FAIL] Release version $Version does not match backend\app\version.py ($AppVersion) and frontend\package.json ($FrontendVersion). Update them before building."
+        exit 1
+    }
+    $env:BB_RELEASE_BUILD = "1"
+} else {
+    $env:BB_RELEASE_BUILD = "0"
+}
+
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host "    BB_EXL — Windows Native Desktop Build Pipeline" -ForegroundColor Cyan
@@ -107,6 +121,9 @@ Write-Host "[OK] Build dependencies verified and ready." -ForegroundColor Green
 # ------------------------------------------------------------------------------
 Write-Host "[INFO] Building React production frontend assets..." -ForegroundColor Cyan
 $FrontendDir = Join-Path $ProjectRoot "frontend"
+# Never package a bundle left over from an earlier build
+$StaleFrontendDist = Join-Path $FrontendDir "dist"
+if (Test-Path $StaleFrontendDist) { Remove-Item $StaleFrontendDist -Recurse -Force }
 Push-Location $FrontendDir
 try {
     & npm run build

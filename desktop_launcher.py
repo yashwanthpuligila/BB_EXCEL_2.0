@@ -22,6 +22,7 @@ Runs 100% WITHOUT Docker Desktop:
 import sys
 import os
 import time
+import shutil
 import socket
 import secrets
 import argparse
@@ -408,16 +409,42 @@ INITIAL_ADMIN_NAME="Sri Laxmi Gayatri (Admin)"
 
     return env_file
 
-def probe_backend_healthy(timeout: float = 0.4) -> bool:
-    """Fast-path health probe: checks if backend is already responding."""
+def read_backend_health(timeout: float = 0.4) -> dict | None:
+    """Return the running backend's /api/health JSON, or None if nothing answers."""
     try:
         req = urllib.request.Request(BACKEND_HEALTH_URL, headers={"User-Agent": "BB_EXL_FastProbe"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if resp.status == 200:
-                data = json.loads(resp.read().decode())
-                return data.get("status") == "healthy"
+                return json.loads(resp.read().decode())
     except Exception:
         pass
+    return None
+
+def probe_backend_healthy(timeout: float = 0.4) -> bool:
+    """Fast-path health probe: checks if backend is already responding."""
+    data = read_backend_health(timeout)
+    return bool(data) and data.get("status") == "healthy"
+
+def running_backend_is_current(health: dict | None) -> bool:
+    """
+    True when the backend already answering on the port is this build.
+    Builds before 1.3.0 report no version, so they count as outdated.
+    """
+    return bool(health) and health.get("version") == APP_VERSION
+
+def replace_outdated_backend(health: dict) -> bool:
+    """
+    Stop a backend from an older BB_EXL build so this build's backend (and its frontend)
+    is the one the window talks to. Returns True once the port is free.
+    """
+    old_version = health.get("version") or "unknown (before 1.3.0)"
+    log_warn(f"Running backend is version {old_version}; this is {APP_VERSION}. Restarting it with this version.")
+    stop_services()
+    for _ in range(40):
+        if not is_port_in_use(DEFAULT_PORT):
+            return True
+        time.sleep(0.25)
+    log_error(f"Port {DEFAULT_PORT} is still held by the older backend; it could not be stopped automatically.")
     return False
 
 def check_postgres_reachable(host: str = "127.0.0.1", port: int = 5432, timeout: float = 1.5) -> bool:
@@ -751,11 +778,58 @@ def find_edge_executable():
     ]
     return next((p for p in edge_paths if p.exists()), None)
 
+def app_window_url() -> str:
+    """
+    Address the window opens. The version query makes the start page a different URL for
+    every release, so the window never reuses a start page cached by an older version.
+    """
+    return f"{FRONTEND_URL}/?v={APP_VERSION}"
+
+# Generated browser caches in the BB_EXL Edge profile. Removing them is always safe: they are
+# rebuilt on the next load. Local Storage (theme), Cookies (sign-in) and Preferences are kept.
+EDGE_CACHE_SUBDIRS = ("Cache", "Code Cache", "GPUCache")
+
+def get_ui_version_marker() -> Path:
+    return bb_exl_paths.get_local_appdata_dir() / "runtime" / "ui_version.txt"
+
+def refresh_window_cache_on_upgrade() -> bool:
+    """
+    After an upgrade, clear the BB_EXL window's HTTP and code caches once, so the window cannot
+    keep showing the previous version's interface from cache. Skipped (and retried on the next
+    launch) while an Edge window still holds the profile. Returns True if caches were cleared.
+    """
+    marker = get_ui_version_marker()
+    try:
+        if marker.exists() and marker.read_text(encoding="utf-8").strip() == APP_VERSION:
+            return False
+    except Exception:
+        pass
+
+    if edge_profile_in_use():
+        log_info("BB_EXL window is open; its cache will be refreshed on the next launch.")
+        return False
+
+    profile_default = bb_exl_paths.get_edge_profile_dir() / "Default"
+    cleared = []
+    for name in EDGE_CACHE_SUBDIRS:
+        target = profile_default / name
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+            cleared.append(name)
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(APP_VERSION, encoding="utf-8")
+    except Exception as e:
+        log_warn(f"Could not record the window cache version: {e!r}")
+    if cleared:
+        log_info(f"Cleared BB_EXL window cache after upgrade to {APP_VERSION}: {', '.join(cleared)}.")
+    return bool(cleared)
+
 def build_edge_command(edge_exe: Path) -> list:
     """Edge application-mode command line using the dedicated BB_EXL profile."""
     return [
         str(edge_exe),
-        f"--app={FRONTEND_URL}",
+        f"--app={app_window_url()}",
         f"--user-data-dir={bb_exl_paths.get_edge_profile_dir()}",
         "--window-size=1400,900",
         "--no-first-run",
@@ -856,7 +930,8 @@ def open_desktop_window(mode: str = "auto") -> int:
         show_window_unavailable_dialog("Microsoft Edge (msedge.exe) was not found in Program Files.")
         return WINDOW_NOT_OPENED
 
-    log_info(f"Opening BB_EXL in Microsoft Edge App Mode ({edge_exe})...")
+    refresh_window_cache_on_upgrade()
+    log_info(f"Opening BB_EXL {APP_VERSION} in Microsoft Edge App Mode ({edge_exe})...")
     t_start = time.time()
     try:
         proc = subprocess.Popen(build_edge_command(edge_exe))
@@ -1051,9 +1126,14 @@ def main():
     ensure_env_file()
 
     # 6. Fast-Path Warm Health Check:
-    # If backend is already healthy, reuse immediately (<0.5s)!
+    # If this build's backend is already healthy, reuse immediately (<0.5s)! A backend left
+    # running by an older version is replaced, so the window never shows the old interface.
     profiler.start_phase("2_warm_probe")
-    if probe_backend_healthy(timeout=0.3):
+    health = read_backend_health(timeout=0.3)
+    if health and health.get("status") == "healthy" and not running_backend_is_current(health):
+        replace_outdated_backend(health)
+        health = read_backend_health(timeout=0.3)
+    if health and health.get("status") == "healthy":
         log_success("BB_EXL backend is already active! Reusing immediately.")
         profiler.end_phase()
         profiler.write_report()

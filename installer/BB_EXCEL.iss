@@ -36,6 +36,14 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName={#AppName}
 
+[InstallDelete]
+; Remove the previous version's program files before copying the new ones, so old frontend
+; bundles and Python modules cannot linger next to the new build. Only regenerated program
+; files are listed: business data and settings live in %LOCALAPPDATA%\BB_EXL, not here, and
+; {app}\pgsql is kept for older installs that still use the bundled PostgreSQL.
+Type: filesandordirs; Name: "{app}\frontend\dist"
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
