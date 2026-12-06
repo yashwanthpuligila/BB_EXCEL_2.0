@@ -362,7 +362,7 @@ def ensure_env_file() -> Path:
 
     content = f"""# BB_EXL Local Desktop Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
-VERSION="1.1.0"
+VERSION="1.2.0"
 ENVIRONMENT="production"
 
 # Database Configuration (Persistent SQLite for Standalone Desktop)

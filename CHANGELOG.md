@@ -2,7 +2,7 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-06
 
 ### Added
 - **Suggested for this customer** on the create/edit invoice screen: products the selected customer buys often, ranked from their own invoice history, with short explanations ("Purchased 8 times", "Last purchased 14 days ago", "Usually orders 12 pcs"). One click adds the product with the suggested quantity; nothing is added or saved without a click. New customers see an empty state. Cancelled and draft invoices, archived products and lines typed without a catalog product are ignored. Served by `GET /api/customers/{id}/suggestions` from the local database only (see `docs/PRODUCT_SUGGESTIONS.md`).
