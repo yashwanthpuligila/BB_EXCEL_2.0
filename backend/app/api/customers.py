@@ -11,6 +11,8 @@ from app.models.customer import Customer
 from app.models.invoice import Invoice, InvoiceItem, InvoiceStatus
 from app.services.invoice_service import generate_customer_code
 from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerResponse, CustomerDetailResponse
+from app.schemas.suggestion import CustomerSuggestionsResponse, ProductSuggestionResponse
+from app.services.suggestion_service import SuggestionProvider, get_suggestion_provider
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
@@ -204,6 +206,46 @@ async def get_customer_details(
         last_order_date=last_date,
         recent_products=tags,
         outstanding_balance=total_balance
+    )
+
+@router.get("/{customer_id}/suggestions", response_model=CustomerSuggestionsResponse)
+async def get_customer_suggestions(
+    customer_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    provider: Annotated[SuggestionProvider, Depends(get_suggestion_provider)],
+    limit: int = Query(6, ge=1, le=20, description="Maximum number of suggestions"),
+):
+    """Products this customer is likely to order, ranked from their own invoice history. Read-only."""
+    customer = db.query(Customer).filter(Customer.id == customer_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    result = provider.suggest(db, customer.id, limit=limit)
+    return CustomerSuggestionsResponse(
+        customer_id=customer.id,
+        strategy=result.strategy,
+        invoices_considered=result.invoices_considered,
+        suggestions=[
+            ProductSuggestionResponse(
+                product_id=s.product.id,
+                product_name=s.product.name,
+                sku=s.product.sku,
+                unit=s.product.unit,
+                category=s.product.category.name if s.product.category else None,
+                unit_price=s.product.selling_price,
+                suggested_quantity=s.suggested_quantity,
+                score=s.score,
+                times_purchased=s.times_purchased,
+                last_purchased_on=s.last_purchased_on,
+                days_since_last_purchase=s.days_since_last_purchase,
+                last_quantity=s.last_quantity,
+                average_quantity=s.average_quantity,
+                usual_quantity=s.usual_quantity,
+                reasons=s.reasons,
+            )
+            for s in result.suggestions
+        ],
     )
 
 @router.patch("/{customer_id}", response_model=CustomerResponse)

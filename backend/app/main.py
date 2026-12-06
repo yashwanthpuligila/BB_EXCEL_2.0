@@ -19,7 +19,6 @@ from app.api.invoices import router as invoices_router
 from app.api.payments import router as payments_router
 from app.api.settings import router as settings_router
 from app.api.reports import router as reports_router
-from app.api.voice import router as voice_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -73,7 +72,6 @@ app.include_router(invoices_router, prefix=settings.API_V1_STR)
 app.include_router(payments_router, prefix=settings.API_V1_STR)
 app.include_router(settings_router, prefix=settings.API_V1_STR)
 app.include_router(reports_router, prefix=settings.API_V1_STR)
-app.include_router(voice_router, prefix=settings.API_V1_STR)
 
 @app.get("/api/health")
 def health_check():
@@ -81,6 +79,7 @@ def health_check():
     return {
         "status": "healthy" if connected else "degraded",
         "app": settings.PROJECT_NAME,
+        "version": settings.VERSION,
         "database": msg if connected else f"Database Error: {msg}",
         "database_connected": connected
     }

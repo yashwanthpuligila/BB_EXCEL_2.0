@@ -26,13 +26,16 @@ async def get_dashboard_summary(
     current_user: Annotated[User, Depends(get_current_user)],
     days: int = Query(30, description="Date range in days (default 30 days)")
 ):
-    # Total revenue from all non-cancelled invoices
+    days = max(1, min(days, 3660))
+    cutoff_date = date.today() - timedelta(days=days)
+
+    # Revenue from non-cancelled invoices dated within the selected period
     total_rev = db.query(func.coalesce(func.sum(Invoice.grand_total), Decimal("0.00"))).filter(
-        Invoice.status != InvoiceStatus.CANCELLED
+        Invoice.status != InvoiceStatus.CANCELLED,
+        Invoice.invoice_date >= cutoff_date,
     ).scalar() or Decimal("0.00")
 
     # Invoices in last X days
-    cutoff_date = date.today() - timedelta(days=days)
     recent_invoices_count = db.query(func.count(Invoice.id)).filter(
         Invoice.invoice_date >= cutoff_date,
         Invoice.status != InvoiceStatus.CANCELLED
@@ -55,7 +58,8 @@ async def get_dashboard_summary(
         Invoice.invoice_date,
         func.sum(Invoice.grand_total).label("total")
     ).filter(
-        Invoice.status != InvoiceStatus.CANCELLED
+        Invoice.status != InvoiceStatus.CANCELLED,
+        Invoice.invoice_date >= cutoff_date,
     ).group_by(Invoice.invoice_date).order_by(Invoice.invoice_date).all()
 
     daily_points = []

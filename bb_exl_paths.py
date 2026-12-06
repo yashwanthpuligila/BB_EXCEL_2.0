@@ -42,11 +42,28 @@ def get_local_appdata_dir() -> Path:
     else:
         base = Path.home() / ".bb_exl"
 
-    # Ensure standard directory structure
-    for subdir in ("logs", "edge_profile", "runtime", "data"):
-        (base / subdir).mkdir(parents=True, exist_ok=True)
+    try:
+        for subdir in ("logs", "edge_profile", "runtime", "data"):
+            (base / subdir).mkdir(parents=True, exist_ok=True)
+    except Exception:
+        # Fallback to local workspace / app directory if AppData is inaccessible
+        base = get_app_dir()
+        for subdir in ("logs", "edge_profile", "runtime", "data"):
+            try:
+                (base / subdir).mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
 
     return base
+
+def get_sqlite_db_path() -> Path:
+    """Get the persistent SQLite database file path in %LOCALAPPDATA%\\BB_EXL\\data\\bb_exl.db."""
+    return get_local_appdata_dir() / "data" / "bb_exl.db"
+
+def get_sqlite_db_url() -> str:
+    """Get the SQLAlchemy connection string for the persistent SQLite database."""
+    path = get_sqlite_db_path()
+    return f"sqlite:///{path.as_posix()}"
 
 def get_bundled_pgsql_dir() -> Path:
     """Get the path to the bundled portable PostgreSQL directory."""
@@ -54,10 +71,22 @@ def get_bundled_pgsql_dir() -> Path:
     candidate = app_dir / "pgsql"
     if candidate.exists():
         return candidate
-    # Check dist/BB_EXCEL/pgsql if running in repository dev mode
+    # Check dist/BB_EXCEL/pgsql or dist/BB_EXL/pgsql if running in repository dev mode
     dist_candidate = app_dir / "dist" / "BB_EXCEL" / "pgsql"
     if dist_candidate.exists():
         return dist_candidate
+    dist_candidate2 = app_dir / "dist" / "BB_EXL" / "pgsql"
+    if dist_candidate2.exists():
+        return dist_candidate2
+    # Check system PostgreSQL 16/17/15/14 installations for binaries
+    for sys_cand in [
+        Path(r"C:\Program Files\PostgreSQL\16"),
+        Path(r"C:\Program Files\PostgreSQL\17"),
+        Path(r"C:\Program Files\PostgreSQL\15"),
+        Path(r"C:\Program Files\PostgreSQL\14"),
+    ]:
+        if (sys_cand / "bin" / "postgres.exe").exists() and (sys_cand / "bin" / "initdb.exe").exists():
+            return sys_cand
     # Fallback if running inside PyInstaller onefile/temporary extraction
     if getattr(sys, "_MEIPASS", None):
         meipass_candidate = Path(sys._MEIPASS) / "pgsql"

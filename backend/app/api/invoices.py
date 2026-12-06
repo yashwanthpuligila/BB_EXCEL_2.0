@@ -75,6 +75,13 @@ async def list_invoices(
     elif time_range == "this_month":
         first_of_month = today.replace(day=1)
         query = query.filter(Invoice.invoice_date >= first_of_month)
+    elif time_range == "last_month":
+        first_of_this_month = today.replace(day=1)
+        first_of_last_month = (first_of_this_month - timedelta(days=1)).replace(day=1)
+        query = query.filter(
+            Invoice.invoice_date >= first_of_last_month,
+            Invoice.invoice_date < first_of_this_month,
+        )
 
     # Sorting
     if sort_by == "date_asc":
@@ -504,23 +511,73 @@ async def cancel_invoice(
 
     return await get_invoice_details(invoice_id, db, current_user)
 
+def _remove_invoice(invoice: Invoice, db: Session, user: User) -> str:
+    """
+    Remove an invoice without destroying financial history.
+
+    - DRAFT with no payments: never issued, so it is deleted permanently.
+    - ISSUED with no payments: marked CANCELLED (kept with its audit log, excluded from totals).
+    - CANCELLED: already removed from totals; left untouched.
+    - Any invoice with recorded payments: refused, because deleting it would erase money received.
+
+    Returns "deleted", "cancelled" or "already_cancelled"; raises HTTPException when refused.
+    """
+    has_payments = (invoice.amount_paid or Decimal("0")) > 0 or db.query(Payment.id).filter(
+        Payment.invoice_id == invoice.id
+    ).first() is not None
+    if has_payments or invoice.status in (InvoiceStatus.PAID, InvoiceStatus.PARTIALLY_PAID):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Invoice {invoice.invoice_number} has recorded payments and cannot be deleted.",
+        )
+
+    if invoice.status == InvoiceStatus.CANCELLED:
+        return "already_cancelled"
+
+    if invoice.status == InvoiceStatus.DRAFT:
+        db.query(InvoiceAuditLog).filter(InvoiceAuditLog.invoice_id == invoice.id).delete(synchronize_session=False)
+        db.query(InvoiceItem).filter(InvoiceItem.invoice_id == invoice.id).delete(synchronize_session=False)
+        db.delete(invoice)
+        return "deleted"
+
+    invoice.status = InvoiceStatus.CANCELLED
+    log_invoice_action(db, invoice.id, "CANCELLED", user.id, {"reason": "Removed from invoice list"})
+    return "cancelled"
+
 @router.post("/bulk-delete")
 async def bulk_delete_invoices(
     req: BulkDeleteRequest,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_staff)]
 ):
-    deleted_count = 0
+    counts = {"deleted": 0, "cancelled": 0, "already_cancelled": 0}
+    skipped: list[str] = []
     for inv_id in req.invoice_ids:
         inv = db.query(Invoice).filter(Invoice.id == inv_id).first()
-        if inv:
-            db.query(Payment).filter(Payment.invoice_id == inv.id).delete(synchronize_session=False)
-            db.query(InvoiceAuditLog).filter(InvoiceAuditLog.invoice_id == inv.id).delete(synchronize_session=False)
-            db.query(InvoiceItem).filter(InvoiceItem.invoice_id == inv.id).delete(synchronize_session=False)
-            db.delete(inv)
-            deleted_count += 1
+        if not inv:
+            continue
+        try:
+            counts[_remove_invoice(inv, db, current_user)] += 1
+        except HTTPException:
+            skipped.append(inv.invoice_number)
     db.commit()
-    return {"message": f"Successfully deleted {deleted_count} invoice(s).", "deleted_count": deleted_count}
+
+    parts = []
+    if counts["deleted"]:
+        parts.append(f"deleted {counts['deleted']} draft(s)")
+    if counts["cancelled"]:
+        parts.append(f"cancelled {counts['cancelled']} invoice(s)")
+    if counts["already_cancelled"]:
+        parts.append(f"{counts['already_cancelled']} already cancelled")
+    if skipped:
+        parts.append(f"skipped {len(skipped)} with recorded payments ({', '.join(skipped)})")
+    message = ("Done: " + "; ".join(parts) + ".") if parts else "No invoices were changed."
+    return {
+        "message": message,
+        "deleted_count": counts["deleted"],
+        "cancelled_count": counts["cancelled"],
+        "skipped_invoice_numbers": skipped,
+    }
 
 @router.delete("/{invoice_id}")
 async def delete_invoice(
@@ -533,15 +590,15 @@ async def delete_invoice(
         raise HTTPException(status_code=404, detail="Invoice not found")
 
     inv_num = invoice.invoice_number
-
-    # Clean up dependent child records safely to prevent foreign key constraint violations
-    db.query(Payment).filter(Payment.invoice_id == invoice.id).delete(synchronize_session=False)
-    db.query(InvoiceAuditLog).filter(InvoiceAuditLog.invoice_id == invoice.id).delete(synchronize_session=False)
-    db.query(InvoiceItem).filter(InvoiceItem.invoice_id == invoice.id).delete(synchronize_session=False)
-
-    db.delete(invoice)
+    outcome = _remove_invoice(invoice, db, current_user)
     db.commit()
-    return {"message": f"Invoice {inv_num} deleted successfully.", "id": str(invoice_id)}
+
+    messages = {
+        "deleted": f"Draft invoice {inv_num} deleted.",
+        "cancelled": f"Invoice {inv_num} cancelled. It stays on record but no longer counts in totals.",
+        "already_cancelled": f"Invoice {inv_num} is already cancelled.",
+    }
+    return {"message": messages[outcome], "id": str(invoice_id), "outcome": outcome}
 
 @router.get("/{invoice_id}/pdf")
 async def download_invoice_pdf(

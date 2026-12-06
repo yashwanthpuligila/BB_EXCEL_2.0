@@ -2,32 +2,10 @@ import os
 import sys
 import urllib.parse
 from pathlib import Path
-from typing import List
+from typing import ClassVar, List
 from pydantic_settings import BaseSettings
 
-def normalize_anthropic_model(model_name: str | None) -> str:
-    """Normalizes model aliases and typos (e.g. 'claude-haiku-5-5', 'hiku5.5') to exact Anthropic model IDs."""
-    if not model_name or not model_name.strip():
-        return "claude-haiku-5-5"
-    m = model_name.strip()
-    low = m.lower()
-    if any(k in low for k in ("hiku", "haiku")):
-        if any(v in low for v in ("5.5", "5-5", "5")):
-            return "claude-haiku-5-5"
-        if any(v in low for v in ("3.5", "3-5")):
-            return "claude-3-5-haiku-20241022"
-        return "claude-haiku-5-5"
-    if "sonnet" in low:
-        if any(v in low for v in ("5.5", "5-5", "5")):
-            return "claude-sonnet-5-5"
-        if "3.7" in low or "37" in low:
-            return "claude-3-7-sonnet-20250219"
-        return "claude-3-5-sonnet-20241022"
-    if "opus" in low:
-        if any(v in low for v in ("5.5", "5-5", "5")):
-            return "claude-opus-5-5"
-        return "claude-3-opus-20240229"
-    return m
+from app.version import APP_VERSION
 
 def resolve_active_env_file() -> str | None:
     """Find the active .env file from user AppData, executable dir, or project root."""
@@ -56,48 +34,78 @@ def resolve_active_env_file() -> str | None:
 
 active_env_path = resolve_active_env_file()
 
-# Load env files with development priority: AppData -> root .env -> backend .env
+# Load active environment file
 try:
     from dotenv import load_dotenv
     if active_env_path:
         load_dotenv(active_env_path, override=False)
-    
-    # In development mode, prioritize backend/.env and repo root .env so user edits take effect immediately
-    _repo_root_env = Path(__file__).resolve().parent.parent.parent.parent / ".env"
-    if _repo_root_env.exists():
-        load_dotenv(_repo_root_env, override=True)
 
-    _backend_env = Path(__file__).resolve().parent.parent.parent / ".env"
-    if _backend_env.exists():
-        load_dotenv(_backend_env, override=True)
+    # In development mode (not frozen), load local env files if active_env_path wasn't found
+    if not getattr(sys, "frozen", False):
+        _backend_env = Path(__file__).resolve().parent.parent.parent / ".env"
+        if _backend_env.exists():
+            load_dotenv(_backend_env, override=False)
+        _repo_root_env = Path(__file__).resolve().parent.parent.parent.parent / ".env"
+        if _repo_root_env.exists():
+            load_dotenv(_repo_root_env, override=False)
 except ImportError:
     pass
 
+LEGACY_POSTGRES_ENV_KEYS = ("DB_HOST", "DB_PASSWORD", "DB_NAME", "POSTGRES_HOST", "POSTGRES_PASSWORD", "POSTGRES_DB")
+
 def build_db_url() -> str:
     """
-    Construct PostgreSQL database URL.
-    Prefers explicit DATABASE_URL if present, but ensures port synchronization
-    if DB_PORT is set dynamically.
+    Construct database URL according to dual-database architecture:
+    - Standalone desktop release: SQLite (%LOCALAPPDATA%\\BB_EXL\\data\\bb_exl.db)
+    - Hosted web release: PostgreSQL (explicit DATABASE_URL or cloud environment)
     """
-    host = os.getenv("DB_HOST", "127.0.0.1")
-    port = os.getenv("DB_PORT", "5432")
-    name = os.getenv("DB_NAME", "bb_exl")
-    user = os.getenv("DB_USER", "postgres")
-    password = os.getenv("DB_PASSWORD", "postgres")
-
     env_url = os.getenv("DATABASE_URL")
     if env_url:
+        if env_url.startswith("sqlite"):
+            return env_url
         if env_url.startswith("postgres://"):
             env_url = env_url.replace("postgres://", "postgresql://", 1)
-        if f":{port}/" in env_url or not os.getenv("DB_PORT"):
-            return env_url
-        import re
-        return re.sub(r'(@[a-zA-Z0-9\.\-]+):(\d+)(/)', rf'\g<1>:{port}\g<3>', env_url)
+        port = os.getenv("DB_PORT")
+        if port and f":{port}/" not in env_url and "postgresql://" in env_url:
+            import re
+            return re.sub(r'(@[a-zA-Z0-9\.\-]+):(\d+)(/)', rf'\g<1>:{port}\g<3>', env_url)
+        return env_url
 
-    encoded_user = urllib.parse.quote_plus(user)
-    encoded_pass = urllib.parse.quote_plus(password)
+    # PostgreSQL if running in a hosted environment, or if the config carries the
+    # PostgreSQL settings older BB_EXL installs used (those had no DATABASE_URL and
+    # always connected to PostgreSQL; switching them to SQLite would hide their data).
+    if (
+        os.getenv("RENDER")
+        or os.getenv("DB_ENGINE") == "postgres"
+        or any(os.getenv(k) for k in LEGACY_POSTGRES_ENV_KEYS)
+    ):
+        host = os.getenv("DB_HOST", "127.0.0.1")
+        port = os.getenv("DB_PORT", "5432")
+        name = os.getenv("DB_NAME", "bb_exl")
+        user = os.getenv("DB_USER", "postgres")
+        password = os.getenv("DB_PASSWORD", "postgres")
+        encoded_user = urllib.parse.quote_plus(user)
+        encoded_pass = urllib.parse.quote_plus(password)
+        return f"postgresql://{encoded_user}:{encoded_pass}@{host}:{port}/{name}"
 
-    return f"postgresql://{encoded_user}:{encoded_pass}@{host}:{port}/{name}"
+    # Default for standalone desktop release: Persistent SQLite database
+    appdata = os.environ.get("LOCALAPPDATA")
+    if appdata:
+        data_dir = Path(appdata) / "BB_EXL" / "data"
+    else:
+        data_dir = Path.home() / ".bb_exl" / "data"
+
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        data_dir = Path(__file__).resolve().parent.parent.parent.parent / "data"
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+
+    db_path = data_dir / "bb_exl.db"
+    return f"sqlite:///{db_path.as_posix()}"
 
 def resolve_frontend_dist() -> Path:
     """Resolve directory containing compiled React production assets."""
@@ -118,7 +126,8 @@ def resolve_frontend_dist() -> Path:
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "BB_EXL — Sri Laxmi Gayatri Traders"
-    VERSION: str = "1.0.0"
+    # ClassVar: not a settings field, so a stale VERSION in an existing .env is ignored
+    VERSION: ClassVar[str] = APP_VERSION
     API_V1_STR: str = "/api"
 
     HOST: str = os.getenv("HOST", "127.0.0.1")
@@ -145,55 +154,6 @@ class Settings(BaseSettings):
     INITIAL_ADMIN_EMAIL: str = os.getenv("INITIAL_ADMIN_EMAIL", "admin@srilaxmigayatritraders.com")
     INITIAL_ADMIN_PASSWORD: str = os.getenv("INITIAL_ADMIN_PASSWORD", "")
     GOOGLE_ADMIN_EMAIL: str = os.getenv("GOOGLE_ADMIN_EMAIL", "")
-
-    # AI LLM Provider Configuration ("auto", "anthropic", "groq")
-    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "auto")
-
-    # Anthropic Claude Configuration (Claude Haiku 5.5)
-    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
-    ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
-
-    # Groq AI Voice Agent Configuration
-    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-    GROQ_CHAT_MODEL: str = os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile")
-    GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
-    VOICE_AGENT_ENABLED: bool = os.getenv("VOICE_AGENT_ENABLED", "true").lower() in ("true", "1", "yes")
-    VOICE_DEFAULT_LANGUAGE: str = os.getenv("VOICE_DEFAULT_LANGUAGE", "en-IN")
-
-    @property
-    def is_anthropic_configured(self) -> bool:
-        """Returns True if Anthropic Claude API key is configured."""
-        return bool(self.ANTHROPIC_API_KEY and len(self.ANTHROPIC_API_KEY.strip()) > 10)
-
-    @property
-    def is_groq_configured(self) -> bool:
-        """Returns True if Groq API key is configured."""
-        return bool(self.GROQ_API_KEY and len(self.GROQ_API_KEY.strip()) > 10)
-
-    @property
-    def active_llm_provider(self) -> str:
-        """
-        Determines the active LLM provider ('anthropic' or 'groq').
-        If LLM_PROVIDER is 'anthropic', uses Anthropic Claude.
-        If LLM_PROVIDER is 'groq', uses Groq.
-        If 'auto', prefers Anthropic Claude if ANTHROPIC_API_KEY is configured, else falls back to Groq.
-        """
-        provider = (self.LLM_PROVIDER or "auto").strip().lower()
-        if provider in ("anthropic", "claude"):
-            return "anthropic"
-        if provider == "groq":
-            return "groq"
-        # auto mode
-        if self.is_anthropic_configured:
-            return "anthropic"
-        return "groq"
-
-    @property
-    def active_chat_model(self) -> str:
-        """Returns the active model name based on the selected LLM provider."""
-        if self.active_llm_provider == "anthropic":
-            return normalize_anthropic_model(self.ANTHROPIC_MODEL)
-        return self.GROQ_CHAT_MODEL
 
     @property
     def primary_admin_email(self) -> str:

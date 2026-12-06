@@ -1,3 +1,6 @@
+/** A colour token backed by a CSS variable that holds "R G B" channels. */
+const tok = (name) => `rgb(var(--${name}) / <alpha-value>)`
+
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ["class"],
@@ -7,42 +10,47 @@ export default {
   ],
   theme: {
     extend: {
+      // Semantic colour tokens. Values live in src/index.css as "R G B" channels
+      // (:root = light, .dark = dark) so opacity modifiers like bg-primary/10 keep working.
       colors: {
-        brand: {
-          50: '#EAF1FF',
-          100: '#CFDDFE',
-          200: '#A4BFFD',
-          300: '#759DFC',
-          400: '#4D7EF8',
-          500: '#2F66F6', // Primary brand color in SVGs
-          600: '#1E4DD8',
-          700: '#1539B2',
-          800: '#142B85',
-          900: '#1B2559', // Gradient start navy
+        canvas: tok('canvas'),
+        overlay: tok('overlay'),
+        surface: {
+          DEFAULT: tok('surface'),
+          raised: tok('surface-raised'),
+          muted: tok('surface-muted'),
+          sunken: tok('surface-sunken'),
+          hover: tok('surface-hover'),
+          strong: tok('surface-strong'),
+          emphasis: tok('surface-emphasis'),
         },
-        canvas: '#E9EBF0',
-        viewport: '#F7F8FA',
-        card: '#FFFFFF',
-        subtle: '#EEF0F4',
-        border: '#EEF0F4',
-        text: {
-          main: '#111827',
-          body: '#374151',
-          muted: '#6B7280',
-          light: '#9CA3AF',
+        line: {
+          DEFAULT: tok('line'),
+          strong: tok('line-strong'),
+          hover: tok('line-hover'),
         },
-        badge: {
-          greenBg: '#E6F6EC',
-          greenText: '#16A34A',
-          blueBg: '#EAF1FF',
-          blueText: '#2F66F6',
-          orangeBg: '#FDE7D7',
-          orangeText: '#F97316',
-          redBg: '#FDE7EA',
-          redText: '#E11D48',
-          grayBg: '#F3F4F6',
-          grayText: '#6B7280',
-        }
+        ink: {
+          DEFAULT: tok('ink'),
+          body: tok('ink-body'),
+          secondary: tok('ink-secondary'),
+          muted: tok('ink-muted'),
+          faint: tok('ink-faint'),
+          inverse: tok('ink-inverse'),
+        },
+        primary: {
+          DEFAULT: tok('primary'),
+          hover: tok('primary-hover'),
+          active: tok('primary-active'),
+          ink: tok('primary-ink'),
+          accent: tok('primary-accent'),
+          soft: tok('primary-soft'),
+          'soft-strong': tok('primary-soft-strong'),
+          muted: tok('primary-muted'),
+        },
+        success: { DEFAULT: tok('success'), ink: tok('success-ink'), soft: tok('success-soft'), line: tok('success-line') },
+        warning: { DEFAULT: tok('warning'), ink: tok('warning-ink'), soft: tok('warning-soft'), line: tok('warning-line') },
+        danger: { DEFAULT: tok('danger'), ink: tok('danger-ink'), soft: tok('danger-soft'), line: tok('danger-line') },
+        accent: { DEFAULT: tok('accent'), ink: tok('accent-ink'), soft: tok('accent-soft'), line: tok('accent-line') },
       },
       fontFamily: {
         sans: ['Plus Jakarta Sans', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
@@ -55,11 +63,12 @@ export default {
         'input': '10px',
       },
       boxShadow: {
-        'card': '0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px 0 rgba(0, 0, 0, 0.02)',
-        'elevate': '0 8px 24px -4px rgba(17, 24, 39, 0.06), 0 2px 6px -1px rgba(17, 24, 39, 0.04)',
-        'float': '0 12px 30px -5px rgba(47, 102, 246, 0.18)',
-        'glow': '0 0 20px -3px rgba(47, 102, 246, 0.35)',
-        'popover': '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+        'card': 'var(--shadow-card)',
+        'elevate': 'var(--shadow-elevate)',
+        'popover': 'var(--shadow-popover)',
+        'float': 'var(--shadow-float)',
+        'shell': 'var(--shadow-shell)',
+        'drawer': 'var(--shadow-drawer)',
       },
       keyframes: {
         fadeInUp: {

@@ -46,6 +46,9 @@ Recreated with pixel-perfect visual fidelity directly from the five original SVG
 **BB_EXL** is an enterprise-grade wholesale billing and customer relationship ERP engineered for **Sri Laxmi Gayatri Traders** (sanitary ware, plumbing, pipe fittings, and trading). It replaces manual billing spreadsheets and paper books with an automated, synchronized, and audit-logged ecosystem:
 
 - **Exact Blueprint Fidelity**: Every layout, font size, border radius, badge style, color code (`#2F66F6` brand blue, `#1B2559` dark navy gradient, `#F7F8FA` background), and spacing matches the designer blueprints.
+- **Light, Dark and System themes**: Dark is the default for new users; the choice is saved on the PC. Colours are design tokens (CSS variables in `frontend/src/index.css`, exposed as Tailwind colours such as `bg-surface`, `text-ink-muted`, `border-line`), and printing always uses ink-friendly light colours.
+- **Hamburger navigation**: The menu button in the header opens a navigation drawer (Dashboard, Customers, Products, Invoices, Create Invoice, Settings, Logout, theme switcher and invoice export) on every screen size.
+- **Customer product suggestions**: When a customer is chosen on the invoice editor, the products they buy most often are suggested with short explanations; one click adds a product with the usual quantity. Ranked from the local invoice history only; see [docs/PRODUCT_SUGGESTIONS.md](docs/PRODUCT_SUGGESTIONS.md).
 - **Strict Indian GST Compliance**: Automatic intra-state (Telangana `36` → `36`: 50% CGST + 50% SGST) vs inter-state (100% IGST) computation.
 - **Financial-Grade Math**: Uses Python `Decimal` and PostgreSQL `NUMERIC(12, 2)` throughout the backend to guarantee zero floating-point rounding errors.
 - **Immutable Historical Records**: Line item snapshots protect issued invoices from changes even if catalog master rates change later.
@@ -88,9 +91,9 @@ graph TD
    - Verifies the native PostgreSQL server is answering on `127.0.0.1:5432`.
    - Starts the background FastAPI server on `127.0.0.1:8000`.
    - Opens the ERP directly in a dedicated Microsoft Edge app-mode window.
-3. Log in with the default administrator credentials:
+3. Log in with the administrator account created on first launch:
    - **Email:** `admin@srilaxmigayatritraders.com`
-   - **Password:** `admin123`
+   - **Password:** a random password generated on first launch and shown once in a dialog. It is also saved as `INITIAL_ADMIN_PASSWORD` in `%LOCALAPPDATA%\BB_EXL\.env`.
 4. **Closing the Application**: Simply close the application window. A clean dialog will ask whether you want to stop background services to free memory or keep them running for instant reopening next time.
 
 ---
@@ -186,7 +189,6 @@ User configuration is kept separate from executable code and stored under:
 ### Example Configuration:
 ```ini
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
-VERSION="1.0.0"
 ENVIRONMENT="production"
 
 # Native PostgreSQL Connection
@@ -211,7 +213,7 @@ GOOGLE_CLIENT_SECRET=
 
 # Administrator Account
 INITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com
-INITIAL_ADMIN_PASSWORD=admin123
+INITIAL_ADMIN_PASSWORD=<random value generated on first launch>
 ```
 
 ---
@@ -221,24 +223,27 @@ INITIAL_ADMIN_PASSWORD=admin123
 - **First Launch**: When the database is newly created, the application lifespan seeds:
   - Default business profile (Sri Laxmi Gayatri Traders, GSTIN `36ABCDE1234F1Z5`).
   - Default product categories and catalog items.
-  - Initial Administrator account (`admin@srilaxmigayatritraders.com` / `admin123`).
+  - Initial Administrator account (`admin@srilaxmigayatritraders.com`, with the random password from `INITIAL_ADMIN_PASSWORD` in `%LOCALAPPDATA%\BB_EXL\.env`).
 - **Subsequent Launches**: Existing records are detected and preserved. The database is never overwritten or reset.
 
 ---
 
 ## 🔑 Google OAuth 2.0 Setup Guide
 
-Google OAuth is fully supported and verified:
-1. In Google Cloud Console, create an OAuth 2.0 Web Application client.
-2. Add Authorized JavaScript origins:
+Google Sign-In is optional; email and password sign-in always works.
+
+1. In Google Cloud Console, create an OAuth 2.0 **Web application** client.
+2. Add Authorized JavaScript origins for the address you open BB_EXL at:
    - `http://localhost:8000`
    - `http://127.0.0.1:8000`
-3. Add Authorized redirect URIs:
-   - `http://localhost:8000`
-   - `http://127.0.0.1:8000`
-4. Enter `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` into `%LOCALAPPDATA%\BB_EXL\.env`.
-5. The frontend loads the client ID dynamically via `GET /api/auth/config` without requiring asset recompilation.
-6. The backend verifies cryptographic token signatures with Google public keys (`google.oauth2.id_token.verify_oauth2_token`).
+3. Put the client ID in `%LOCALAPPDATA%\BB_EXL\.env` as `GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com`, then restart BB_EXL. The login page reads it from `GET /api/auth/config`, so the frontend never needs rebuilding (`VITE_GOOGLE_CLIENT_ID` is no longer used).
+4. Allow people in: add their email to `INITIAL_ADMIN_EMAIL` / `GOOGLE_ADMIN_EMAIL` (administrators), or invite them from **Settings → Users**. Invitations last 7 days; inviting again renews them.
+
+How it behaves:
+- If `GOOGLE_CLIENT_ID` is missing or not a valid Google client ID, the login page explains that Google Sign-In isn't set up instead of showing a broken button.
+- The server verifies every Google ID token (signature, expiry, issuer and that the audience equals `GOOGLE_CLIENT_ID`) and only accepts Google-verified email addresses.
+- A Google account is linked to an existing BB_EXL user by its verified email, then always matched by its stable Google account ID. An account already linked to a different Google identity is refused.
+- Clear messages are shown for a cancelled sign-in or blocked pop-up, an expired token (often a wrong PC clock), no internet connection to Google, and accounts that have not been invited.
 
 *(Note: For offline or local development without Google Cloud credentials, use the default administrator email and password login).*
 
@@ -266,7 +271,7 @@ The application distribution includes two executables:
 To compile the standalone Windows executable and create the distribution archive:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.0.0 -CreateInstaller
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.3.0 -CreateInstaller
 ```
 
 ### The automated build pipeline:
@@ -276,23 +281,23 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.0.
 4. Stages frontend assets, scripts, and documentation using an explicit allow-list.
 5. Verifies zero `.env` files, passwords, or dev caches are packaged.
 6. Runs CLI smoke tests (`--help`, `--status`).
-7. Creates `dist/BB_EXCEL.1.0.0.Windows.zip` with SHA-256 hash.
-8. Creates `dist/BB_EXCEL.Setup.1.0.0.exe`, a per-user Windows installer that adds Start menu and optional desktop shortcuts.
+7. Creates `dist/BB_EXCEL.1.3.0.Windows.zip` with SHA-256 hash.
+8. Creates `dist/BB_EXCEL.Setup.1.3.0.exe`, a per-user Windows installer that adds Start menu and optional desktop shortcuts.
 
 ### Publishing a GitHub Release
 
 Push a version tag to publish the installer, portable ZIP, and checksums automatically:
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
 The GitHub Actions workflow builds the release on a clean Windows runner and uploads these assets to the matching GitHub Release:
 
-- `BB_EXCEL.Setup.1.0.0.exe` — recommended Windows installer.
-- `BB_EXCEL.1.0.0.Windows.zip` — portable package containing `BB_EXCEL.exe`.
-- `BB_EXCEL.1.0.0.SHA256SUMS.txt` — SHA-256 integrity checksums.
+- `BB_EXCEL.Setup.1.3.0.exe` — recommended Windows installer.
+- `BB_EXCEL.1.3.0.Windows.zip` — portable package containing `BB_EXCEL.exe`.
+- `BB_EXCEL.1.3.0.SHA256SUMS.txt` — SHA-256 integrity checksums.
 
 ---
 

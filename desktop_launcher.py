@@ -10,7 +10,9 @@ Runs 100% WITHOUT Docker Desktop:
 - Integrated FastAPI backend server + React SPA frontend on loopback (127.0.0.1:8000).
 - Native PostgreSQL readiness verification & automatic service detection.
 - Subprocesses use CREATE_NO_WINDOW: zero black CMD/conhost console window flashes.
-- Microsoft Edge Application Mode with isolated profile directory.
+- Microsoft Edge Application Mode with isolated profile directory. If that window cannot be
+  opened, a BB_EXL dialog explains how to recover; the launcher never hands the address to the
+  Windows default http handler (which shows "Select an app to open this 'http' link").
 - Fast-path warm start (<0.5s) when backend is already running.
 - Clean shutdown handling: prompts user on window close, cleanly terminates only tracked processes.
 - Never touches unrelated processes or global PostgreSQL services.
@@ -39,6 +41,14 @@ if str(SCRIPT_DIR) not in sys.path:
 
 # Local path helper
 import bb_exl_paths
+from app.version import APP_VERSION
+
+# Deterministic working directory: lock CWD to application directory when frozen
+if bb_exl_paths.is_frozen():
+    try:
+        os.chdir(str(bb_exl_paths.get_app_dir()))
+    except Exception:
+        pass
 
 # Pre-load active environment configuration into process environment
 active_env_file = bb_exl_paths.resolve_active_env_file()
@@ -68,6 +78,18 @@ DEFAULT_PORT = 8000
 FRONTEND_URL = f"http://localhost:{DEFAULT_PORT}"
 BACKEND_HEALTH_URL = f"http://127.0.0.1:{DEFAULT_PORT}/api/health"
 
+# open_desktop_window() results
+WINDOW_CLOSED = 0       # the BB_EXL Edge window ran and the user closed it
+WINDOW_DETACHED = 1     # Edge handed the window to an Edge process that was already running
+WINDOW_NOT_OPENED = 2   # no window was opened; the user was shown the BB_EXL guidance dialog
+
+# When an Edge process already holds the BB_EXL profile, a new launch passes the window to it
+# and exits within about a second: code 0 on current Edge builds, 21 on older ones
+# (Chromium's RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED). The window is open in that case.
+EDGE_HANDOFF_EXIT_CODE_LEGACY = 21
+# An exit sooner than this after launch is a handoff or a failure, never a closed window.
+EDGE_IMMEDIATE_EXIT_SECONDS = 3.0
+
 # Persistent logging
 log_file = bb_exl_paths.get_log_file()
 logging.basicConfig(
@@ -81,12 +103,16 @@ def run_cmd(cmd, **kwargs):
     """Run subprocess silently without opening any console window."""
     if sys.platform == "win32" and "creationflags" not in kwargs:
         kwargs["creationflags"] = WIN32_NO_WINDOW
+    if "cwd" not in kwargs:
+        kwargs["cwd"] = str(bb_exl_paths.get_app_dir())
     return subprocess.run(cmd, **kwargs)
 
 def popen_cmd(cmd, **kwargs):
     """Spawn subprocess silently without opening any console window."""
     if sys.platform == "win32" and "creationflags" not in kwargs:
         kwargs["creationflags"] = WIN32_NO_WINDOW
+    if "cwd" not in kwargs:
+        kwargs["cwd"] = str(bb_exl_paths.get_app_dir())
     return subprocess.Popen(cmd, **kwargs)
 
 def attach_to_parent_console():
@@ -130,6 +156,7 @@ def print_banner():
 \____/\____/  /_____//_/|_\____//____/(_)___/   
                                                 
  Sri Laxmi Gayatri Traders — Desktop Invoice ERP (Native Windows)
+ Version {APP_VERSION}
 ========================================================================{RESET}"""
     if sys.stdout and not sys.stdout.closed:
         print(banner)
@@ -271,14 +298,21 @@ def activate_existing_window() -> bool:
         except Exception:
             pass
 
-    # Fallback: open via default browser / ShellExecute
-    try:
-        os.startfile(FRONTEND_URL)
-        return True
-    except Exception:
-        import webbrowser
-        webbrowser.open(FRONTEND_URL)
-        return True
+    # Fallback: the window was not found but the backend is up, so ask Edge (with the BB_EXL
+    # profile) to show it again. Never hand the address to the Windows default http handler.
+    if probe_backend_healthy(timeout=0.5):
+        edge_exe = find_edge_executable()
+        if edge_exe is None:
+            show_window_unavailable_dialog("Microsoft Edge (msedge.exe) was not found while reopening the window.")
+            return True
+        try:
+            subprocess.Popen(build_edge_command(edge_exe))
+            return True
+        except Exception as e:
+            show_window_unavailable_dialog(f"Could not start Microsoft Edge while reopening the window: {e!r}")
+            return True
+
+    return False
 
 def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
     """Check if TCP port is already open/in use."""
@@ -324,25 +358,16 @@ def ensure_env_file() -> Path:
     if env_file.exists():
         return env_file
 
-    env_example = bb_exl_paths.get_env_example_file()
     random_secret = secrets.token_hex(32)
     random_admin_pw = secrets.token_urlsafe(12)
-    random_db_pw = secrets.token_hex(16)
+    sqlite_url = bb_exl_paths.get_sqlite_db_url()
 
-    if not env_example.exists():
-        log_warn("Template .env.example not found; generating default configuration.")
-        content = f"""# BB_EXL Local Configuration
+    content = f"""# BB_EXL Local Desktop Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
-VERSION="1.0.0"
 ENVIRONMENT="production"
 
-# PostgreSQL Configuration
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_NAME=bb_exl
-DB_USER=postgres
-DB_PASSWORD={random_db_pw}
-DATABASE_URL=postgresql://postgres:{random_db_pw}@127.0.0.1:5432/bb_exl
+# Database Configuration (Persistent SQLite for Standalone Desktop)
+DATABASE_URL={sqlite_url}
 
 # Security
 SECRET_KEY={random_secret}
@@ -350,7 +375,7 @@ SESSION_COOKIE_NAME=bb_exl_session
 SESSION_EXPIRE_HOURS=24
 COOKIE_SECURE=false
 
-# Google OAuth
+# Google OAuth (Optional: paste your Google Cloud Client ID below)
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 
@@ -359,33 +384,25 @@ INITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com
 INITIAL_ADMIN_PASSWORD={random_admin_pw}
 INITIAL_ADMIN_NAME="Sri Laxmi Gayatri (Admin)"
 """
-    else:
-        try:
-            content = env_example.read_text(encoding="utf-8")
-            content = content.replace(
-                "SECRET_KEY=bb_exl_super_secure_jwt_secret_key_change_in_production_min_32_characters",
-                f"SECRET_KEY={random_secret}"
-            )
-            content = content.replace(
-                "INITIAL_ADMIN_PASSWORD=admin123",
-                f"INITIAL_ADMIN_PASSWORD={random_admin_pw}"
-            )
-            # Ensure discrete DB parameters exist in content
-            if "DB_PORT=" not in content:
-                content += f"\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_NAME=bb_exl\nDB_USER=postgres\nDB_PASSWORD={random_db_pw}\n"
-        except Exception:
-            content = f"SECRET_KEY={random_secret}\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_NAME=bb_exl\nDB_USER=postgres\nDB_PASSWORD={random_db_pw}\nDATABASE_URL=postgresql://postgres:{random_db_pw}@127.0.0.1:5432/bb_exl\nINITIAL_ADMIN_EMAIL=admin@srilaxmigayatritraders.com\nINITIAL_ADMIN_PASSWORD={random_admin_pw}\n"
-
     try:
         env_file.parent.mkdir(parents=True, exist_ok=True)
         env_file.write_text(content, encoding="utf-8")
         try:
             from dotenv import load_dotenv
-            load_dotenv(str(env_file), override=True)
+            load_dotenv(str(env_file), override=False)
         except Exception:
             pass
-        log_success(f"Generated secure configuration at: {env_file}")
-        log_info(f"Initial Administrator: admin@srilaxmigayatritraders.com | Password: {random_admin_pw}")
+        log_success(f"Generated secure desktop configuration at: {env_file}")
+        log_info("Initial administrator: admin@srilaxmigayatritraders.com (password shown once at first run; also stored as INITIAL_ADMIN_PASSWORD in the .env file).")
+        show_message_box(
+            "BB_EXL — Administrator Account Created",
+            "BB_EXL has created a new configuration file. On a new installation, sign in with:\n\n"
+            "Email:     admin@srilaxmigayatritraders.com\n"
+            f"Password:  {random_admin_pw}\n\n"
+            "Write this password down now. You can also find it later as INITIAL_ADMIN_PASSWORD in:\n"
+            f"{env_file}",
+            0x40  # MB_ICONINFORMATION
+        )
     except Exception as e:
         log_error(f"Failed to initialize .env file: {e}")
 
@@ -433,13 +450,16 @@ def check_and_start_postgres_service() -> bool:
                 name = svc.get("Name")
                 status = svc.get("Status")
                 if status != 4 and status != "Running":
-                    log_info(f"Attempting to start stopped PostgreSQL service '{name}'...")
-                    start_res = run_cmd(["powershell", "-NoProfile", "-Command", f"Start-Service -Name '{name}'"], timeout=10)
-                    if start_res.returncode == 0:
-                        time.sleep(1.0)
-                        if check_postgres_reachable():
-                            log_success(f"PostgreSQL service '{name}' started successfully.")
-                            return True
+                    log_info(f"Attempting to start stopped PostgreSQL service '{name}' with Administrator elevation...")
+                    elevate_cmd = (
+                        f"Start-Process powershell -Verb RunAs -Wait -ArgumentList "
+                        f"'-NoProfile -Command Start-Service -Name \"{name}\"'"
+                    )
+                    start_res = run_cmd(["powershell", "-NoProfile", "-Command", elevate_cmd], timeout=20)
+                    time.sleep(2.0)
+                    if check_postgres_reachable():
+                        log_success(f"PostgreSQL service '{name}' started successfully.")
+                        return True
     except Exception as e:
         log_warn(f"Service check query returned: {e}")
 
@@ -572,126 +592,94 @@ def stop_bundled_postgres() -> bool:
     log_success("Managed PostgreSQL server stopped cleanly.")
     return True
 
-def ensure_postgres_readiness() -> bool:
+def ensure_database_readiness() -> bool:
     """
-    Verify PostgreSQL is reachable. If not:
-    1. Check if external or existing service is answering on host:port.
-    2. Check if a stopped Windows PostgreSQL service is installed and start it.
-    3. If bundled portable PostgreSQL is present, auto-initialize cluster and start it!
-    4. If none available, display guided installer option.
+    Ensure the application database is ready.
+    - Standalone desktop release: SQLite (%LOCALAPPDATA%\\BB_EXL\\data\\bb_exl.db)
+      Zero external processes, persistent across restarts, instant initialization.
+    - Hosted/Configured: If DATABASE_URL explicitly specifies PostgreSQL, checks connection.
     """
-    host = os.environ.get("DB_HOST", "127.0.0.1")
-    port = int(os.environ.get("DB_PORT", "5432"))
+    db_url = os.environ.get("DATABASE_URL", "").strip()
 
-    # 1. Existing reachable PostgreSQL?
-    if check_postgres_reachable(host, port):
-        log_success(f"PostgreSQL server is reachable on {host}:{port}.")
+    # Older installs had no DATABASE_URL but always used PostgreSQL via DB_* settings.
+    # Keep them on PostgreSQL instead of silently starting an empty SQLite database.
+    legacy_keys = ("DB_HOST", "DB_PASSWORD", "DB_NAME", "POSTGRES_HOST", "POSTGRES_PASSWORD", "POSTGRES_DB")
+    if not db_url and any(os.environ.get(k) for k in legacy_keys):
+        from urllib.parse import quote_plus
+        db_url = "postgresql://{}:{}@{}:{}/{}".format(
+            quote_plus(os.environ.get("DB_USER", "postgres")),
+            quote_plus(os.environ.get("DB_PASSWORD", "postgres")),
+            os.environ.get("DB_HOST", "127.0.0.1"),
+            os.environ.get("DB_PORT", "5432"),
+            os.environ.get("DB_NAME", "bb_exl"),
+        )
+        os.environ["DATABASE_URL"] = db_url
+        log_info("No DATABASE_URL set; using the PostgreSQL settings from the existing configuration.")
+
+    # Default standalone desktop behavior: SQLite
+    if not db_url or db_url.startswith("sqlite"):
+        sqlite_path = bb_exl_paths.get_sqlite_db_path()
+        sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        os.environ["DATABASE_URL"] = bb_exl_paths.get_sqlite_db_url()
+        log_success(f"Standalone Desktop SQLite database active: {sqlite_path}")
         return True
 
-    # 2. Existing stopped Windows service?
+    # If DATABASE_URL is configured for PostgreSQL, probe the host/port it actually points at
+    host = os.environ.get("DB_HOST", "127.0.0.1")
+    port = int(os.environ.get("DB_PORT", "5432"))
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(db_url)
+        host = parsed.hostname or host
+        port = int(os.environ.get("DB_PORT") or parsed.port or port)
+    except Exception:
+        pass
+
+    if check_postgres_reachable(host, port):
+        log_success(f"PostgreSQL server reachable on {host}:{port}.")
+        return True
+
+    if port == 5432 and check_postgres_reachable(host, 5433):
+        log_info("PostgreSQL server detected on port 5433. Updating configuration...")
+        update_env_db_port(5433)
+        return True
+
     if check_and_start_postgres_service():
         return True
 
-    # 3. Bundled portable PostgreSQL available?
-    if bb_exl_paths.has_bundled_pgsql():
-        log_info("Bundled portable PostgreSQL binaries detected.")
-        data_dir = bb_exl_paths.get_data_dir()
-        pg_version = data_dir / "PG_VERSION"
-
-        # Initialize cluster if not yet present (persistent in %LOCALAPPDATA%\BB_EXL\data)
-        if not pg_version.exists():
-            log_info("First-run setup: Initializing persistent PostgreSQL database cluster...")
-            db_user = os.environ.get("DB_USER", "postgres")
-            if not init_bundled_postgres_cluster(data_dir, db_user=db_user):
-                show_message_box(
-                    "Database Initialization Failed",
-                    "Failed to initialize the embedded PostgreSQL database cluster.\n\n"
-                    f"Check logs in: {bb_exl_paths.get_postgres_log_file()}",
-                    0x10
-                )
-                return False
-
-        # If desired port is occupied, select an available loopback port
-        if is_port_in_use(port, host):
-            avail_port = find_available_port(start_port=5432, host=host)
-            if avail_port != port:
-                log_warn(f"Port {port} is occupied. Using available port {avail_port} for embedded PostgreSQL.")
-                port = avail_port
-                update_env_db_port(port)
-
-        # Start the bundled server
-        if start_bundled_postgres(host, port):
-            return True
-
-    # 4. Fallback: Prompt user with automated setup option
-    log_error(f"PostgreSQL is not reachable on {host}:{port}.")
-    choice = show_message_box(
-        "PostgreSQL Setup Required",
-        f"PostgreSQL is not running on {host}:{port}.\n\n"
-        "BB_EXL requires PostgreSQL 16 (or 14-17) running on your laptop.\n\n"
-        "Would you like BB_EXL to launch the automated setup script now?\n\n"
-        "• Click 'Yes' to run scripts\\setup_native_postgres.ps1.\n"
-        "• Click 'No' to cancel.",
-        0x04 | 0x30
+    # Do NOT fall back to SQLite here: the configured PostgreSQL database holds the
+    # business records, and silently switching to a separate (empty, demo-seeded)
+    # SQLite file would split invoices across two databases without the user noticing.
+    log_error(f"Configured PostgreSQL server is not responding on {host}:{port}. Startup aborted.")
+    show_message_box(
+        "BB_EXL — Database Not Available",
+        f"BB_EXL is configured to use PostgreSQL on {host}:{port}, but the server is not responding.\n\n"
+        "Your records are stored in that database, so BB_EXL will not start with a different one.\n\n"
+        "• Start the PostgreSQL service (Windows Services → postgresql-x64-16) and open BB_EXL again.\n"
+        f"• Or, to use the standalone desktop database instead, edit DATABASE_URL in:\n  {bb_exl_paths.resolve_active_env_file()}\n\n"
+        f"Logs: {bb_exl_paths.get_local_appdata_dir() / 'logs'}",
+        0x10  # MB_ICONERROR
     )
-    if choice == 6:
-        setup_script = bb_exl_paths.get_app_dir() / "scripts" / "setup_native_postgres.ps1"
-        if setup_script.exists():
-            run_cmd(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(setup_script)])
-            time.sleep(2)
-            if check_postgres_reachable(host, port):
-                return True
-
     return False
 
 def ensure_application_database() -> bool:
     """
-    Verify the application database exists; create it automatically if authorized
-    and missing.
+    Verify application database schema exists; runs Base.metadata.create_all
+    and initial seeding for the active database engine (SQLite or PostgreSQL).
     """
     try:
-        from app.core.config import settings
-        import psycopg2
+        from app.db.base import Base
+        from app.db.session import engine, SessionLocal
+        from app.services.seed_service import seed_initial_database
 
-        host = os.environ.get("DB_HOST", settings.DB_HOST)
-        port = int(os.environ.get("DB_PORT", str(settings.DB_PORT)))
-        user = os.environ.get("DB_USER", settings.DB_USER)
-        password = os.environ.get("DB_PASSWORD", "postgres")
-        dbname = os.environ.get("DB_NAME", settings.DB_NAME)
-
-        # Test connection directly to configured target database
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
         try:
-            conn = psycopg2.connect(
-                host=host,
-                port=port,
-                dbname=dbname,
-                user=user,
-                password=password,
-                connect_timeout=3
-            )
-            conn.close()
-            return True
-        except psycopg2.OperationalError as e_conn:
-            err_str = str(e_conn)
-            if "does not exist" in err_str or "database" in err_str:
-                log_info(f"Target database '{dbname}' not found. Attempting automatic creation...")
-                conn_maint = psycopg2.connect(
-                    host=host,
-                    port=port,
-                    dbname="postgres",
-                    user=user,
-                    password=password,
-                    connect_timeout=3
-                )
-                conn_maint.autocommit = True
-                cur = conn_maint.cursor()
-                cur.execute(f"CREATE DATABASE {dbname} ENCODING 'UTF8';")
-                conn_maint.close()
-                log_success(f"Created application database '{dbname}'.")
-                return True
-            else:
-                log_warn(f"Database connection note: {e_conn}")
-                return True
+            seed_initial_database(db)
+        finally:
+            db.close()
+        log_success("Application database schema verified and ready.")
+        return True
     except Exception as e:
         log_warn(f"Database readiness notice: {e}")
         return True
@@ -710,12 +698,14 @@ def start_backend_process() -> bool:
     else:
         cmd = [sys.executable, str(Path(__file__).resolve()), "--serve"]
 
+    app_dir = bb_exl_paths.get_app_dir()
     try:
         proc = subprocess.Popen(
             cmd,
             stdout=log_out,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
+            cwd=str(app_dir),
             creationflags=WIN32_DETACHED
         )
     except PermissionError:
@@ -724,6 +714,7 @@ def start_backend_process() -> bool:
             stdout=log_out,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
+            cwd=str(app_dir),
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         )
     pid_file = bb_exl_paths.get_backend_pid_file()
@@ -752,61 +743,155 @@ def wait_for_backend_health(timeout_seconds: int = 30) -> bool:
     )
     return False
 
+def find_edge_executable():
+    """Return the path of msedge.exe, or None if Microsoft Edge is not installed."""
+    edge_paths = [
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+    ]
+    return next((p for p in edge_paths if p.exists()), None)
+
+def build_edge_command(edge_exe: Path) -> list:
+    """Edge application-mode command line using the dedicated BB_EXL profile."""
+    return [
+        str(edge_exe),
+        f"--app={FRONTEND_URL}",
+        f"--user-data-dir={bb_exl_paths.get_edge_profile_dir()}",
+        "--window-size=1400,900",
+        "--no-first-run",
+        "--no-default-browser-check"
+    ]
+
+def edge_profile_in_use() -> bool:
+    """True while an Edge process holds the BB_EXL profile (Chromium keeps a 'lockfile' there)."""
+    try:
+        return (bb_exl_paths.get_edge_profile_dir() / "lockfile").exists()
+    except Exception:
+        return False
+
+def copy_text_to_clipboard(text: str) -> bool:
+    """Best-effort copy to the Windows clipboard. Never raises; returns True on success."""
+    if sys.platform != "win32":
+        return False
+    try:
+        res = run_cmd(["clip"], input=text, text=True, capture_output=True, timeout=5)
+        if res.returncode == 0:
+            return True
+        logging.warning(f"clip.exe returned exit code {res.returncode} while copying the BB_EXL address.")
+    except Exception as e:
+        logging.warning(f"Could not copy the BB_EXL address to the clipboard: {e!r}")
+    return False
+
+def show_window_unavailable_dialog(reason: str, browser_mode: bool = False) -> None:
+    """
+    Tell the user, in plain language, that the BB_EXL window could not be opened and how to
+    recover. The technical reason goes to the launcher log only. Offers to copy the local
+    address; clipboard failure never affects startup.
+    """
+    if browser_mode:
+        log_info(f"BB_EXL window not opened: {reason}")
+        title = "BB_EXL — Open in Your Browser"
+        intro = (
+            "BB_EXL is running on this computer.\n\n"
+            "To use it in your own web browser, open this address:\n"
+            f"    {FRONTEND_URL}\n\n"
+            "For the dedicated BB_EXL window, start BB_EXL normally. Microsoft Edge is required for that window."
+        )
+        icon = 0x40  # MB_ICONINFORMATION
+    else:
+        log_error(f"BB_EXL window was not opened: {reason}")
+        title = "BB_EXL — Window Could Not Be Opened"
+        intro = (
+            "BB_EXL is running on this computer, but its dedicated window could not be opened.\n\n"
+            "BB_EXL opens in Microsoft Edge. Please install Microsoft Edge, or repair it from "
+            "Windows Settings → Apps → Installed apps → Microsoft Edge → Modify → Repair, "
+            "and then open BB_EXL again.\n\n"
+            "Advanced: you can also open BB_EXL in any web browser at this address:\n"
+            f"    {FRONTEND_URL}"
+        )
+        icon = 0x30  # MB_ICONWARNING
+
+    choice = show_message_box(
+        title,
+        intro + "\n\nClick 'Yes' to copy this address, or 'No' to close this message.",
+        0x04 | icon  # MB_YESNO
+    )
+    if choice != 6:  # IDYES
+        return
+
+    if copy_text_to_clipboard(FRONTEND_URL):
+        log_info("BB_EXL address copied to the clipboard at the user's request.")
+        show_message_box(
+            "BB_EXL — Address Copied",
+            f"The address {FRONTEND_URL} has been copied.\n\n"
+            "Paste it into your web browser's address bar to open BB_EXL.",
+            0x40
+        )
+    else:
+        show_message_box(
+            "BB_EXL — Address",
+            "BB_EXL could not copy the address automatically.\n\n"
+            f"Please type this address into your web browser:\n    {FRONTEND_URL}",
+            0x40
+        )
+
 def open_desktop_window(mode: str = "auto") -> int:
     """
-    Launch BB_EXL in Microsoft Edge Application Mode with dedicated profile.
-    Falls back to default browser if Edge is absent or fails.
+    Launch BB_EXL in Microsoft Edge Application Mode with the dedicated BB_EXL profile.
+
+    The address is never handed to the Windows default http handler: if Edge is missing,
+    cannot start or fails immediately, the BB_EXL guidance dialog is shown instead.
     Returns:
-      0 if the window process ran for a session and was closed by the user.
-      1 if the browser opened via default browser / detached.
+      WINDOW_CLOSED (0)     the Edge window ran for a session and was closed by the user.
+      WINDOW_DETACHED (1)   Edge passed the window to an already-running Edge process.
+      WINDOW_NOT_OPENED (2) no window was opened; the guidance dialog was shown.
     """
-    if mode in ("auto", "edge"):
-        edge_paths = [
-            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        ]
-        edge_exe = next((p for p in edge_paths if p.exists()), None)
+    if mode == "browser":
+        show_window_unavailable_dialog("--mode browser requested; the address is shown to the user instead of "
+                                       "being passed to the Windows default http handler.", browser_mode=True)
+        return WINDOW_NOT_OPENED
 
-        if edge_exe:
-            log_info(f"Opening BB_EXL in Microsoft Edge App Mode ({edge_exe.name})...")
-            profile_dir = bb_exl_paths.get_edge_profile_dir()
+    edge_exe = find_edge_executable()
+    if edge_exe is None:
+        show_window_unavailable_dialog("Microsoft Edge (msedge.exe) was not found in Program Files.")
+        return WINDOW_NOT_OPENED
 
-            cmd = [
-                str(edge_exe),
-                f"--app={FRONTEND_URL}",
-                "--window-size=1400,900",
-                "--no-first-run",
-                "--no-default-browser-check"
-            ]
-            t_start = time.time()
-            try:
-                proc = subprocess.Popen(cmd)
-                log_success("BB_EXL Desktop Application is now active.")
-                ret = proc.wait()
-                duration = time.time() - t_start
-                log_info(f"Edge process exited with code {ret} after {duration:.2f}s.")
-
-                # If Edge failed or exited immediately (e.g. exit code 21), fall back to default browser!
-                if ret != 0 or duration < 1.0:
-                    log_warn(f"Edge app mode returned {ret} in {duration:.2f}s; launching in default browser...")
-                    try:
-                        os.startfile(FRONTEND_URL)
-                    except Exception:
-                        import webbrowser
-                        webbrowser.open(FRONTEND_URL)
-                    return 1
-
-                return 0
-            except Exception as e:
-                log_warn(f"Failed to launch Edge app mode: {e}")
-
-    log_warn("Opening in default web browser...")
+    log_info(f"Opening BB_EXL in Microsoft Edge App Mode ({edge_exe})...")
+    t_start = time.time()
     try:
-        os.startfile(FRONTEND_URL)
-    except Exception:
-        import webbrowser
-        webbrowser.open(FRONTEND_URL)
-    return 1
+        proc = subprocess.Popen(build_edge_command(edge_exe))
+    except Exception as e:
+        logging.exception("Microsoft Edge could not be started.")
+        show_window_unavailable_dialog(f"Starting {edge_exe} failed: {e!r}")
+        return WINDOW_NOT_OPENED
+
+    log_success("BB_EXL Desktop Application is now active.")
+    ret = proc.wait()
+    duration = time.time() - t_start
+    log_info(f"Edge process exited with code {ret} after {duration:.2f}s.")
+
+    # Code 21 only ever means "handed off". A quick 0 means the same only if another Edge
+    # process really holds the BB_EXL profile; otherwise Edge quit without opening anything.
+    if ret == EDGE_HANDOFF_EXIT_CODE_LEGACY or (
+        ret == 0 and duration < EDGE_IMMEDIATE_EXIT_SECONDS and edge_profile_in_use()
+    ):
+        log_info("Edge passed the BB_EXL window to an already-running Edge process.")
+        return WINDOW_DETACHED
+
+    if duration < EDGE_IMMEDIATE_EXIT_SECONDS:
+        show_window_unavailable_dialog(f"Edge exited immediately with code {ret} after {duration:.2f}s.")
+        return WINDOW_NOT_OPENED
+
+    if ret != 0:
+        log_warn(f"Edge window session ended with exit code {ret} after {duration:.2f}s.")
+    return WINDOW_CLOSED
+
+def log_window_result(win_code: int):
+    """Log what happened to the window when the user will not be asked to stop the backend."""
+    if win_code == WINDOW_NOT_OPENED:
+        log_info("BB_EXL window was not opened; backend left running so the local address keeps working.")
+    else:
+        log_info("BB_EXL window is open in an existing Edge process. Backend running in background.")
 
 def stop_services():
     """Cleanly stop the BB_EXL backend process and any managed PostgreSQL instance."""
@@ -840,17 +925,17 @@ def get_status_report() -> int:
     host = os.environ.get("DB_HOST", "127.0.0.1")
     port = int(os.environ.get("DB_PORT", "5432"))
 
-    # 1. PostgreSQL Status
-    pg_ok = check_postgres_reachable(host, port)
-    is_managed = bb_exl_paths.get_postgres_managed_flag_file().exists()
-    has_bundled = bb_exl_paths.has_bundled_pgsql()
-
-    if pg_ok:
-        managed_str = " (Managed by BB_EXL)" if is_managed else " (External / Service)"
-        log_success(f"PostgreSQL Server: Reachable on {host}:{port}{managed_str}")
-    else:
-        bundled_str = " (Bundled portable binaries present)" if has_bundled else " (No bundled binaries)"
-        log_error(f"PostgreSQL Server: Unreachable on {host}:{port}{bundled_str}")
+    # 1. Database Status
+    db_ok = False
+    try:
+        from app.db.session import check_db_connection
+        db_ok, db_msg = check_db_connection()
+        if db_ok:
+            log_success(f"Database: {db_msg} (Connected & Healthy)")
+        else:
+            log_error(f"Database: Offline ({db_msg})")
+    except Exception as e:
+        log_error(f"Database: Error checking connection ({e})")
 
     # 2. Backend Status
     backend_ok = False
@@ -876,7 +961,7 @@ def get_status_report() -> int:
         log_warn(f"Frontend Static App: Unreachable ({e})")
 
     # 4. Table Statistics (if connected)
-    if pg_ok and backend_ok:
+    if db_ok and backend_ok:
         try:
             from app.db.session import engine
             from sqlalchemy import text
@@ -887,7 +972,7 @@ def get_status_report() -> int:
         except Exception:
             pass
 
-    return 0 if (pg_ok and backend_ok and frontend_ok) else 1
+    return 0 if (db_ok and backend_ok and frontend_ok) else 1
 
 def run_backend_server():
     """Execution target for --serve flag: runs the Uvicorn FastAPI server."""
@@ -908,6 +993,12 @@ def run_backend_server():
     )
 
 def main():
+    if bb_exl_paths.is_frozen():
+        try:
+            os.chdir(str(bb_exl_paths.get_app_dir()))
+        except Exception:
+            pass
+
     attach_to_parent_console()
 
     parser = argparse.ArgumentParser(
@@ -975,7 +1066,7 @@ def main():
             profiler.end_phase()
 
             # Window closed confirmation (only if user actually ran and closed the window)
-            if win_code == 0:
+            if win_code == WINDOW_CLOSED:
                 choice = show_message_box(
                     "BB_EXL — Close ERP",
                     "The BB_EXL application window was closed.\n\n"
@@ -989,12 +1080,12 @@ def main():
                 else:
                     log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
             else:
-                log_info("Application active in browser. Backend running in background.")
+                log_window_result(win_code)
         return
 
     # 7. Cold Startup Path
-    profiler.start_phase("3_postgres_readiness")
-    if not ensure_postgres_readiness():
+    profiler.start_phase("3_database_readiness")
+    if not ensure_database_readiness():
         sys.exit(1)
 
     profiler.start_phase("4_database_init")
@@ -1018,7 +1109,7 @@ def main():
         profiler.end_phase()
 
         # Window closed confirmation (only if user actually ran and closed the window)
-        if win_code == 0:
+        if win_code == WINDOW_CLOSED:
             choice = show_message_box(
                 "BB_EXL — Close ERP",
                 "The BB_EXL application window was closed.\n\n"
@@ -1032,7 +1123,7 @@ def main():
             else:
                 log_info("Backend left running in background. Run 'BB_EXL.exe --stop' to shut down later.")
         else:
-            log_info("Application active in browser. Backend running in background.")
+            log_window_result(win_code)
     else:
         log_success("Backend started in background mode.")
         return

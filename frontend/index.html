@@ -11,6 +11,21 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <title>BB_EXCEL — Sri Laxmi Gayatri Traders ERP</title>
+    <script>
+      // Apply the saved colour theme before the app loads (no light flash). Default: dark.
+      // Keep the key and values in step with src/hooks/useTheme.tsx.
+      (function () {
+        var pref = 'dark'
+        try {
+          var saved = localStorage.getItem('bb_exl_theme')
+          if (saved === 'light' || saved === 'dark' || saved === 'system') pref = saved
+        } catch (e) {}
+        var dark = pref === 'dark' || (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        var root = document.documentElement
+        if (dark) root.classList.add('dark')
+        root.style.colorScheme = dark ? 'dark' : 'light'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

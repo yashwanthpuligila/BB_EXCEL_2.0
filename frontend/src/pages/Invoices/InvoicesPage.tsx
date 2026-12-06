@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useEffect, useId, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Search,
   Plus,
@@ -10,802 +10,769 @@ import {
   Download,
   Trash2,
   ChevronDown,
-  X,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
-  Package
+  FileText,
 } from 'lucide-react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { invoicesApi, customersApi } from '@/services/api'
 import type { Invoice } from '@/types'
-import { formatCurrency, formatDate, amountToWordsINR } from '@/lib/utils'
+import { cn, formatCurrency, formatDate, amountToWordsINR } from '@/lib/utils'
+import { getApiErrorMessage } from '@/lib/errors'
+import { Modal } from '@/components/ui/Modal'
+import { EmptyState, ErrorState, LoadingState, PageHeader, Spinner, TableSkeleton } from '@/components/ui/States'
+import { useDebouncedValue } from '@/hooks/useUiHelpers'
 import { toast } from 'sonner'
+
+const PAGE_SIZE = 25
+
+const STATUS_STYLES: Record<string, { label: string; className: string }> = {
+  DRAFT: { label: 'Draft', className: 'bg-surface-hover text-ink-body border-line-strong' },
+  ISSUED: { label: 'Issued', className: 'bg-primary-soft text-primary-ink border-primary-muted' },
+  PARTIALLY_PAID: { label: 'Partly paid', className: 'bg-warning-soft text-warning-ink border-warning-line' },
+  PAID: { label: 'Paid', className: 'bg-success-soft text-success-ink border-success-line' },
+  CANCELLED: { label: 'Cancelled', className: 'bg-danger-soft text-danger-ink border-danger-line' },
+}
+
+export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
+  const s = STATUS_STYLES[status] || { label: status, className: 'bg-surface-hover text-ink-body border-line-strong' }
+  return (
+    <span className={cn('inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap', s.className)}>
+      {s.label}
+    </span>
+  )
+}
+
+const FilterSelect: React.FC<{
+  label: string
+  value: string
+  onChange: (v: string) => void
+  children: React.ReactNode
+}> = ({ label, value, onChange, children }) => {
+  const id = useId()
+  return (
+    <div className="relative">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-10 pl-4 pr-9 bg-surface border border-line-strong hover:border-line-hover rounded-full text-[12.5px] font-medium text-ink outline-none cursor-pointer appearance-none transition-colors"
+      >
+        {children}
+      </select>
+      <ChevronDown className="w-3.5 h-3.5 text-ink-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+    </div>
+  )
+}
+
+const canTakePayment = (inv: Invoice) => inv.status !== 'CANCELLED' && Number(inv.balance_due) > 0
 
 export const InvoicesPage: React.FC = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const searchId = useId()
+  const paymentAmountId = useId()
+  const paymentModeId = useId()
 
-  const [search, setSearch] = useState('')
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('')
-  const [selectedType, setSelectedType] = useState<string>('')
-  const [timeRange, setTimeRange] = useState<string>('')
-  const [sortBy, setSortBy] = useState<string>('created_desc')
+  // The header search sends ?search=…; keep it in sync with the box
+  const [search, setSearch] = useState(() => searchParams.get('search') || '')
+  useEffect(() => {
+    const fromUrl = searchParams.get('search') || ''
+    setSearch((cur) => (cur === fromUrl ? cur : fromUrl))
+  }, [searchParams])
+
+  const [selectedCustomerId, setSelectedCustomerId] = useState('')
+  const [selectedType, setSelectedType] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [timeRange, setTimeRange] = useState('')
+  const [sortBy, setSortBy] = useState('created_desc')
+  const [page, setPage] = useState(1)
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([])
 
   const [viewInvoice, setViewInvoice] = useState<Invoice | null>(null)
   const [paymentModalInvoice, setPaymentModalInvoice] = useState<Invoice | null>(null)
-  const [paymentAmount, setPaymentAmount] = useState<string>('')
-  const [paymentMode, setPaymentMode] = useState<string>('CASH')
+  const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentMode, setPaymentMode] = useState('CASH')
+  const [paymentError, setPaymentError] = useState('')
 
-  // Fetch invoices with filters
-  const { data: invoicesData } = useQuery({
-    queryKey: ['invoices', search, selectedCustomerId, selectedType, timeRange, sortBy],
+  const debouncedSearch = useDebouncedValue(search.trim(), 300)
+  const filtersKey = [debouncedSearch, selectedCustomerId, selectedType, statusFilter, timeRange, sortBy].join('|')
+
+  // New filters start again at page 1 and clear the selection
+  useEffect(() => {
+    setPage(1)
+    setSelectedInvoiceIds([])
+  }, [filtersKey])
+
+  const {
+    data: invoicesData,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ['invoices', debouncedSearch, selectedCustomerId, selectedType, statusFilter, timeRange, sortBy, page],
     queryFn: () =>
       invoicesApi.list({
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         customer_id: selectedCustomerId || undefined,
         invoice_type: selectedType || undefined,
+        status_filter: statusFilter || undefined,
         time_range: timeRange || undefined,
         sort_by: sortBy,
+        page,
+        page_size: PAGE_SIZE,
       }),
+    placeholderData: keepPreviousData,
   })
 
-  // Fetch detailed invoice for modal view
   const { data: fullInvoiceData, isLoading: isDetailsLoading } = useQuery({
     queryKey: ['invoiceDetails', viewInvoice?.id],
     queryFn: () => invoicesApi.get(viewInvoice!.id),
     enabled: !!viewInvoice?.id,
   })
 
-  // Fetch customers for filter dropdown
   const { data: customers = [] } = useQuery({
     queryKey: ['customersDropdown'],
     queryFn: () => customersApi.list(),
   })
 
-  // Delete invoice mutation
+  const refreshAfterChange = () => {
+    queryClient.invalidateQueries({ queryKey: ['invoices'] })
+    queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
+    queryClient.invalidateQueries({ queryKey: ['invoiceDetails'] })
+  }
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => invoicesApi.delete(id),
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success(data?.message || 'Invoice deleted successfully.')
+      refreshAfterChange()
+      toast.success(data?.message || 'Invoice removed.')
       setSelectedInvoiceIds((prev) => prev.filter((id) => id !== data?.id))
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to delete invoice.')
-    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not remove the invoice.')),
   })
 
-  // Bulk delete mutation
   const bulkDeleteMutation = useMutation({
     mutationFn: (ids: string[]) => invoicesApi.bulkDelete(ids),
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success(data?.message || 'Selected invoices deleted successfully.')
+      refreshAfterChange()
+      toast.success(data?.message || 'Selected invoices removed.')
       setSelectedInvoiceIds([])
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to delete selected invoices.')
-    },
+    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not remove the selected invoices.')),
   })
 
-  // Record payment mutation
   const paymentMutation = useMutation({
-    mutationFn: (variables: { id: string; amount: number; payment_mode: string }) =>
-      invoicesApi.recordPayment(variables.id, {
-        amount: variables.amount,
-        payment_mode: variables.payment_mode,
-      }),
+    mutationFn: (v: { id: string; amount: number; payment_mode: string }) =>
+      invoicesApi.recordPayment(v.id, { amount: v.amount, payment_mode: v.payment_mode }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-      toast.success('Payment recorded successfully!')
-      setPaymentModalInvoice(null)
-      setPaymentAmount('')
+      refreshAfterChange()
+      toast.success('Payment recorded.')
+      closePayment()
     },
-    onError: (err: any) => {
-      toast.error(err.response?.data?.detail || 'Failed to record payment.')
-    },
+    onError: (err) => setPaymentError(getApiErrorMessage(err, 'Could not record the payment.')),
   })
+
+  const openPayment = (inv: Invoice) => {
+    setPaymentModalInvoice(inv)
+    setPaymentAmount(String(Number(inv.balance_due)))
+    setPaymentMode('CASH')
+    setPaymentError('')
+  }
+  const closePayment = () => {
+    setPaymentModalInvoice(null)
+    setPaymentAmount('')
+    setPaymentError('')
+  }
+  const submitPayment = () => {
+    if (!paymentModalInvoice) return
+    const amount = parseFloat(paymentAmount)
+    const balance = Number(paymentModalInvoice.balance_due)
+    if (!Number.isFinite(amount) || amount <= 0) return setPaymentError('Enter an amount greater than 0.')
+    if (amount > balance + 0.001) return setPaymentError(`The amount can't be more than the balance of ${formatCurrency(balance)}.`)
+    setPaymentError('')
+    paymentMutation.mutate({ id: paymentModalInvoice.id, amount, payment_mode: paymentMode })
+  }
+
+  const confirmRemove = (inv: Invoice) => {
+    const paid = Number(inv.amount_paid) > 0
+    if (paid) {
+      toast.error(`Invoice ${inv.invoice_number} has payments recorded and can't be removed.`)
+      return
+    }
+    const what =
+      inv.status === 'DRAFT'
+        ? `Delete draft ${inv.invoice_number}? This can't be undone.`
+        : `Cancel invoice ${inv.invoice_number}?\n\nIt stays on record as Cancelled and no longer counts in totals.`
+    if (window.confirm(what)) deleteMutation.mutate(inv.id)
+  }
 
   const handleResetFilters = () => {
     setSearch('')
+    if (searchParams.get('search')) setSearchParams({}, { replace: true })
     setSelectedCustomerId('')
     setSelectedType('')
+    setStatusFilter('')
     setTimeRange('')
     setSortBy('created_desc')
   }
 
-  const handleDownloadPdf = (id: string, invNum: string) => {
-    toast.info(`Generating A4 PDF for ${invNum}…`)
-    window.open(`/api/invoices/${id}/pdf`, '_blank')
-  }
-
-  const handlePrint = (id: string) => {
-    window.open(`/api/invoices/${id}/pdf`, '_blank')
-  }
+  const pdfUrl = (id: string) => `/api/invoices/${id}/pdf`
 
   const invoices = invoicesData?.items || []
-  const totalCount = invoicesData?.total_count || invoices.length
+  const totalCount = invoicesData?.total_count ?? 0
   const totalFilteredRevenue = invoicesData?.total_filtered_revenue || 0
+  const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
+  const firstRow = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1
+  const lastRow = Math.min(page * PAGE_SIZE, totalCount)
+  const hasFilters = Boolean(debouncedSearch || selectedCustomerId || selectedType || statusFilter || timeRange)
+  const allOnPageSelected = invoices.length > 0 && invoices.every((inv) => selectedInvoiceIds.includes(inv.id))
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[26px] font-bold text-[#111827] tracking-tight">Invoices</h1>
-          <p className="text-[12px] text-[#6B7280] mt-0.5">
-            Searchable, filterable directory of all saved customer invoices
-          </p>
-        </div>
-
-        <div>
-          <button
-            onClick={() => navigate('/create-invoice')}
-            className="h-[40px] px-5 bg-[#2F66F6] hover:bg-[#2554D4] active:bg-[#1B44B8] text-white rounded-full text-[12px] font-semibold flex items-center gap-2 shadow-sm transition-all"
-          >
-            <Plus className="w-4 h-4 text-white" />
+      <PageHeader
+        title="Invoices"
+        description="Search, filter and manage every saved customer invoice."
+        actions={
+          <button type="button" onClick={() => navigate('/create-invoice')} className="btn-primary">
+            <Plus className="w-4 h-4" aria-hidden="true" />
             New invoice
           </button>
-        </div>
-      </div>
+        }
+      />
 
-      {/* Filter Card matching light-invoices.svg */}
-      <div className="bg-white border border-[#EEF0F4] rounded-[16px] p-4 shadow-sm flex items-center gap-3 flex-wrap">
-        {/* Search Input */}
-        <div className="flex-1 min-w-[260px] h-[43px] px-4 bg-[#F9FAFB] border border-[#EEF0F4] rounded-full flex items-center gap-2.5 focus-within:border-[#2F66F6]">
-          <Search className="w-4 h-4 text-[#6B7280]" />
+      {/* Filters */}
+      <div className="card p-4 flex items-center gap-3 flex-wrap" role="search" aria-label="Filter invoices">
+        <div className="flex-1 min-w-[240px] h-10 px-4 bg-surface-sunken border border-line-strong rounded-full flex items-center gap-2.5 focus-within:border-primary focus-within:bg-surface focus-within:ring-4 focus-within:ring-primary/10 transition-all">
+          <Search className="w-4 h-4 text-ink-muted flex-shrink-0" aria-hidden="true" />
+          <label htmlFor={searchId} className="sr-only">
+            Search invoices
+          </label>
           <input
-            type="text"
+            id={searchId}
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search invoice no., customer, area, product"
-            className="w-full text-[12px] text-[#111827] placeholder-[#9CA3AF] bg-transparent outline-none"
+            placeholder="Invoice no., customer, area or product"
+            className="focus-ring-none w-full text-[12.5px] text-ink placeholder-ink-faint bg-transparent outline-none"
           />
+          {isFetching && !isLoading && <Spinner className="w-3.5 h-3.5" label="Updating results" />}
         </div>
 
-        {/* Customer Select */}
-        <div className="relative">
-          <select
-            value={selectedCustomerId}
-            onChange={(e) => setSelectedCustomerId(e.target.value)}
-            className="h-[43px] pl-4 pr-9 bg-white border border-[#EEF0F4] rounded-full text-[12px] font-medium text-[#111827] outline-none cursor-pointer appearance-none"
-          >
-            <option value="">All customers</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        </div>
+        <FilterSelect label="Customer" value={selectedCustomerId} onChange={setSelectedCustomerId}>
+          <option value="">All customers</option>
+          {customers.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect label="Status" value={statusFilter} onChange={setStatusFilter}>
+          <option value="">All statuses</option>
+          <option value="ISSUED">Issued</option>
+          <option value="PARTIALLY_PAID">Partly paid</option>
+          <option value="PAID">Paid</option>
+          <option value="DRAFT">Draft</option>
+          <option value="CANCELLED">Cancelled</option>
+        </FilterSelect>
+        <FilterSelect label="Date range" value={timeRange} onChange={setTimeRange}>
+          <option value="">All time</option>
+          <option value="30days">Last 30 days</option>
+          <option value="this_month">This month</option>
+          <option value="last_month">Last month</option>
+        </FilterSelect>
+        <FilterSelect label="Invoice type" value={selectedType} onChange={setSelectedType}>
+          <option value="">All types</option>
+          <option value="CURRENT">Current bill</option>
+          <option value="ALL_BILLS">All bills</option>
+        </FilterSelect>
+        <FilterSelect label="Sort by" value={sortBy} onChange={setSortBy}>
+          <option value="created_desc">Recently created</option>
+          <option value="date_desc">Invoice date, newest first</option>
+          <option value="date_asc">Invoice date, oldest first</option>
+          <option value="amount_desc">Amount, highest first</option>
+          <option value="amount_asc">Amount, lowest first</option>
+        </FilterSelect>
 
-        {/* Time Select */}
-        <div className="relative">
-          <select
-            value={timeRange}
-            onChange={(e) => setTimeRange(e.target.value)}
-            className="h-[43px] pl-4 pr-9 bg-white border border-[#EEF0F4] rounded-full text-[12px] font-medium text-[#111827] outline-none cursor-pointer appearance-none"
-          >
-            <option value="">All time</option>
-            <option value="30days">Last 30 days</option>
-            <option value="this_month">This month</option>
-          </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        </div>
-
-        {/* Type Select */}
-        <div className="relative">
-          <select
-            value={selectedType}
-            onChange={(e) => setSelectedType(e.target.value)}
-            className="h-[43px] pl-4 pr-9 bg-white border border-[#EEF0F4] rounded-full text-[12px] font-medium text-[#111827] outline-none cursor-pointer appearance-none"
-          >
-            <option value="">All types</option>
-            <option value="CURRENT">Current bill</option>
-            <option value="ALL_BILLS">All bills</option>
-          </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        </div>
-
-        {/* Sort Select */}
-        <div className="relative">
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            className="h-[43px] pl-4 pr-9 bg-white border border-[#EEF0F4] rounded-full text-[12px] font-medium text-[#111827] outline-none cursor-pointer appearance-none"
-          >
-            <option value="created_desc">Recently created</option>
-            <option value="date_desc">Invoice date, newest first</option>
-            <option value="date_asc">Invoice date, oldest first</option>
-            <option value="amount_desc">Amount, highest first</option>
-            <option value="amount_asc">Amount, lowest first</option>
-          </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#6B7280] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        </div>
-
-        {/* Reset Button */}
-        <button
-          onClick={handleResetFilters}
-          className="h-[42px] px-6 bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] rounded-full text-[12px] font-semibold text-[#111827] flex items-center gap-1.5 transition-all shadow-sm"
-        >
-          <RotateCcw className="w-3.5 h-3.5 text-[#6B7280]" />
+        <button type="button" onClick={handleResetFilters} disabled={!hasFilters && sortBy === 'created_desc'} className="btn-secondary">
+          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           Reset
         </button>
       </div>
 
-      {/* Summary Banner */}
-      <div className="flex items-center justify-between text-[13px] font-bold">
-        <span className="text-[#111827]">Showing {totalCount} invoices</span>
-        <span className="text-[#2F66F6]">
-          Total filtered revenue: {formatCurrency(totalFilteredRevenue)}
+      {/* Result summary */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" aria-live="polite">
+        <span className="font-semibold text-ink">
+          {isLoading ? 'Loading invoices…' : totalCount === 0 ? 'No invoices' : `Showing ${firstRow}–${lastRow} of ${totalCount} ${totalCount === 1 ? 'invoice' : 'invoices'}`}
         </span>
-      </div>
-
-      {/* Table Card matching light-invoices.svg */}
-      <div className="bg-white border border-[#EEF0F4] rounded-[16px] shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#F7F8FA] border-b border-[#EEF0F4] text-[10px] font-bold text-[#9CA3AF] uppercase tracking-wider">
-                <th className="py-3 px-4 w-10">
-                  <input
-                    type="checkbox"
-                    checked={invoices.length > 0 && selectedInvoiceIds.length === invoices.length}
-                    onChange={() => {
-                      if (selectedInvoiceIds.length === invoices.length) {
-                        setSelectedInvoiceIds([])
-                      } else {
-                        setSelectedInvoiceIds(invoices.map((inv) => inv.id))
-                      }
-                    }}
-                    className="w-3.5 h-3.5 rounded border-gray-300 text-[#2F66F6] focus:ring-[#2F66F6] cursor-pointer"
-                  />
-                </th>
-                <th className="py-3 px-3">Invoice #</th>
-                <th className="py-3 px-4">Customer</th>
-                <th className="py-3 px-3">Area</th>
-                <th className="py-3 px-3">Date</th>
-                <th className="py-3 px-3">Type</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-3">Items</th>
-                <th className="py-3 px-4 text-right">Total Amount</th>
-                <th className="py-3 px-4 text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF0F4] text-[12px]">
-              {invoices.map((inv) => {
-                const isSelected = selectedInvoiceIds.includes(inv.id)
-                return (
-                    <tr
-                      key={inv.id}
-                      className={`table-row-hover ${
-                        isSelected ? 'bg-[#EAF1FF]/50' : ''
-                      }`}
-                    >
-                    <td className="py-3.5 px-4">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => {
-                          setSelectedInvoiceIds((prev) =>
-                            prev.includes(inv.id)
-                              ? prev.filter((item) => item !== inv.id)
-                              : [...prev, inv.id]
-                          )
-                        }}
-                        className="w-3.5 h-3.5 rounded border-gray-300 text-[#2F66F6] focus:ring-[#2F66F6] cursor-pointer"
-                      />
-                    </td>
-
-                    {/* Invoice # */}
-                    <td className="py-3.5 px-3">
-                      <button
-                        onClick={() => setViewInvoice(inv)}
-                        className="font-bold text-[#2F66F6] hover:underline font-mono cursor-pointer"
-                      >
-                        {inv.invoice_number}
-                      </button>
-                    </td>
-
-                    {/* Customer */}
-                    <td className="py-3.5 px-4 font-semibold text-[#111827]">
-                      {inv.customer_name_snapshot}
-                    </td>
-
-                    {/* Area */}
-                    <td className="py-3.5 px-3">
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#F3F4F6] text-[#6B7280]">
-                        {inv.customer_area_snapshot || 'Main'}
-                      </span>
-                    </td>
-
-                    {/* Date */}
-                    <td className="py-3.5 px-3 text-[#111827]">
-                      {formatDate(inv.invoice_date)}
-                    </td>
-
-                    {/* Type */}
-                    <td className="py-3.5 px-3">
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#EAF1FF] text-[#2F66F6]">
-                        {inv.invoice_type === 'CURRENT' ? 'Current' : 'All bills'}
-                      </span>
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-3.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          inv.status === 'PAID'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : inv.status === 'CANCELLED'
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                            : inv.status === 'PARTIALLY_PAID'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-blue-50 text-blue-700 border border-blue-200'
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                    </td>
-
-                    {/* Items */}
-                    <td className="py-3.5 px-3 text-[#6B7280]">
-                      {inv.items_count} {inv.items_count === 1 ? 'item' : 'items'}
-                    </td>
-
-                    {/* Total Amount */}
-                    <td className="py-3.5 px-4 text-right font-bold text-[13px] text-[#111827] font-mono">
-                      {formatCurrency(inv.grand_total)}
-                    </td>
-
-                    {/* 5 Actions matching SVG */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center justify-center gap-1.5">
-                        {/* 1. View Eye */}
-                        <button
-                          onClick={() => setViewInvoice(inv)}
-                          className="w-7 h-7 rounded-[8px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] hover:border-[#2F66F6]/30 text-[#6B7280] hover:text-[#2F66F6] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                          title="View invoice details"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* 1.5 Edit Invoice */}
-                        <button
-                          onClick={() => navigate(`/invoices/edit/${inv.id}`)}
-                          disabled={inv.status === 'CANCELLED'}
-                          className="w-7 h-7 rounded-[8px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] hover:border-[#2F66F6]/30 text-[#6B7280] hover:text-[#2F66F6] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
-                          title={inv.status === 'CANCELLED' ? 'Cancelled invoice cannot be edited' : 'Edit invoice'}
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* 2. Record Payment / CreditCard */}
-                        <button
-                          onClick={() => {
-                            setPaymentModalInvoice(inv)
-                            setPaymentAmount(inv.balance_due.toString())
-                          }}
-                          className="w-7 h-7 rounded-[8px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] hover:border-[#2F66F6]/30 text-[#6B7280] hover:text-[#2F66F6] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                          title="Record payment"
-                        >
-                          <CreditCard className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* 3. Print */}
-                        <button
-                          onClick={() => handlePrint(inv.id)}
-                          className="w-7 h-7 rounded-[8px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] hover:border-[#2F66F6]/30 text-[#6B7280] hover:text-[#2F66F6] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                          title="Print invoice"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* 4. Download PDF */}
-                        <button
-                          onClick={() => handleDownloadPdf(inv.id, inv.invoice_number)}
-                          className="w-7 h-7 rounded-[8px] bg-white border border-[#EEF0F4] hover:bg-[#F9FAFB] hover:border-[#2F66F6]/30 text-[#6B7280] hover:text-[#2F66F6] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                          title="Download A4 PDF"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* 5. Delete Invoice */}
-                        <button
-                          onClick={() => {
-                            if (confirm(`Are you sure you want to delete invoice ${inv.invoice_number}?`)) {
-                              deleteMutation.mutate(inv.id)
-                            }
-                          }}
-                          className="w-7 h-7 rounded-[8px] bg-[#FDE7EA] hover:bg-rose-200 text-[#E11D48] flex items-center justify-center btn-press transition-all cursor-pointer shadow-xs"
-                          title="Delete invoice"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Floating Bulk Actions Bar */}
-      {selectedInvoiceIds.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 glass-dropdown rounded-full px-6 py-3 shadow-float flex items-center gap-4 z-40 animate-fade-up">
-          <span className="text-[13px] font-bold text-[#111827]">
-            {selectedInvoiceIds.length} {selectedInvoiceIds.length === 1 ? 'invoice' : 'invoices'} selected
+        {!isLoading && totalCount > 0 && (
+          <span className="font-semibold text-primary-ink">
+            {hasFilters ? 'Filtered' : 'Total'} revenue: {formatCurrency(totalFilteredRevenue)}
           </span>
-          <div className="h-4 w-[1px] bg-[#EEF0F4]"></div>
+        )}
+      </div>
+
+      {/* Table */}
+      <div className="card overflow-hidden">
+        {isError ? (
+          <ErrorState title="Couldn't load invoices" error={error} onRetry={() => refetch()} />
+        ) : !isLoading && invoices.length === 0 ? (
+          hasFilters ? (
+            <EmptyState
+              icon={Search}
+              title="No invoices match these filters"
+              description="Try a different search or clear the filters."
+              action={
+                <button type="button" onClick={handleResetFilters} className="btn-secondary btn-sm">
+                  Clear filters
+                </button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={FileText}
+              title="No invoices yet"
+              description="Create your first invoice to see it here."
+              action={
+                <button type="button" onClick={() => navigate('/create-invoice')} className="btn-primary btn-sm">
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  New invoice
+                </button>
+              }
+            />
+          )
+        ) : (
+          <div className={cn('overflow-x-auto transition-opacity', isFetching && !isLoading && 'opacity-70')}>
+            <table className="w-full text-left border-collapse min-w-[980px]">
+              <caption className="sr-only">Invoices</caption>
+              <thead>
+                <tr className="table-head">
+                  <th scope="col" className="py-3 px-4 w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all invoices on this page"
+                      checked={allOnPageSelected}
+                      disabled={invoices.length === 0}
+                      onChange={() =>
+                        setSelectedInvoiceIds(allOnPageSelected ? [] : invoices.map((inv) => inv.id))
+                      }
+                      className="w-4 h-4 rounded border-line-hover accent-primary cursor-pointer"
+                    />
+                  </th>
+                  <th scope="col" className="py-3 px-3">Invoice #</th>
+                  <th scope="col" className="py-3 px-4">Customer</th>
+                  <th scope="col" className="py-3 px-3">Date</th>
+                  <th scope="col" className="py-3 px-3">Type</th>
+                  <th scope="col" className="py-3 px-3">Status</th>
+                  <th scope="col" className="py-3 px-3 text-right">Items</th>
+                  <th scope="col" className="py-3 px-4 text-right">Total</th>
+                  <th scope="col" className="py-3 px-4 text-right">Balance</th>
+                  <th scope="col" className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line text-[12.5px]">
+                {isLoading ? (
+                  <TableSkeleton columns={10} />
+                ) : (
+                  invoices.map((inv) => {
+                    const isSelected = selectedInvoiceIds.includes(inv.id)
+                    const cancelled = inv.status === 'CANCELLED'
+                    return (
+                      <tr key={inv.id} className={cn('table-row-hover', isSelected && 'bg-primary-soft/50', cancelled && 'text-ink-muted')}>
+                        <td className="py-3 px-4">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select invoice ${inv.invoice_number}`}
+                            checked={isSelected}
+                            onChange={() =>
+                              setSelectedInvoiceIds((prev) =>
+                                prev.includes(inv.id) ? prev.filter((x) => x !== inv.id) : [...prev, inv.id]
+                              )
+                            }
+                            className="w-4 h-4 rounded border-line-hover accent-primary cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-3 px-3">
+                          <button
+                            type="button"
+                            onClick={() => setViewInvoice(inv)}
+                            className="font-bold text-primary-ink hover:underline font-mono cursor-pointer rounded text-left whitespace-nowrap"
+                          >
+                            {inv.invoice_number}
+                          </button>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={cn('font-semibold', cancelled ? 'text-ink-muted line-through' : 'text-ink')}>
+                            {inv.customer_name_snapshot}
+                          </span>
+                          {inv.customer_area_snapshot && (
+                            <span className="block text-[11px] text-ink-muted">{inv.customer_area_snapshot}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap text-ink">{formatDate(inv.invoice_date)}</td>
+                        <td className="py-3 px-3 whitespace-nowrap text-ink-body">
+                          {inv.invoice_type === 'CURRENT' ? 'Current' : 'All bills'}
+                        </td>
+                        <td className="py-3 px-3">
+                          <StatusBadge status={inv.status} />
+                        </td>
+                        <td className="py-3 px-3 text-right text-ink-secondary">{inv.items_count}</td>
+                        <td className="py-3 px-4 text-right font-bold text-[13px] text-ink font-mono whitespace-nowrap">
+                          {formatCurrency(inv.grand_total)}
+                        </td>
+                        <td
+                          className={cn(
+                            'py-3 px-4 text-right font-mono whitespace-nowrap',
+                            Number(inv.balance_due) > 0 && !cancelled ? 'font-semibold text-warning-ink' : 'text-ink-muted'
+                          )}
+                        >
+                          {cancelled ? '—' : formatCurrency(inv.balance_due)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button type="button" onClick={() => setViewInvoice(inv)} className="icon-btn" aria-label={`View invoice ${inv.invoice_number}`} title="View details">
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/invoices/edit/${inv.id}`)}
+                              disabled={cancelled}
+                              className="icon-btn"
+                              aria-label={`Edit invoice ${inv.invoice_number}`}
+                              title={cancelled ? 'Cancelled invoices cannot be edited' : 'Edit'}
+                            >
+                              <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openPayment(inv)}
+                              disabled={!canTakePayment(inv)}
+                              className="icon-btn"
+                              aria-label={`Record payment for ${inv.invoice_number}`}
+                              title={canTakePayment(inv) ? 'Record payment' : 'Nothing left to pay'}
+                            >
+                              <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <a
+                              href={pdfUrl(inv.id)}
+                              target="_blank"
+                              rel="noopener"
+                              className="icon-btn"
+                              aria-label={`Open PDF of ${inv.invoice_number} to print or download`}
+                              title="PDF (print or download)"
+                            >
+                              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => confirmRemove(inv)}
+                              disabled={cancelled || deleteMutation.isPending}
+                              className="icon-btn-danger"
+                              aria-label={`${inv.status === 'DRAFT' ? 'Delete' : 'Cancel'} invoice ${inv.invoice_number}`}
+                              title={cancelled ? 'Already cancelled' : inv.status === 'DRAFT' ? 'Delete draft' : 'Cancel invoice'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination */}
+        {!isError && totalCount > PAGE_SIZE && (
+          <nav aria-label="Invoice pages" className="flex items-center justify-between gap-3 px-4 py-3 border-t border-line bg-surface-muted">
+            <span className="text-[12px] text-ink-secondary">
+              Page {page} of {pageCount}
+            </span>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn-secondary btn-sm" disabled={page <= 1 || isFetching} onClick={() => setPage((p) => p - 1)}>
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Previous
+              </button>
+              <button type="button" className="btn-secondary btn-sm" disabled={page >= pageCount || isFetching} onClick={() => setPage((p) => p + 1)}>
+                Next
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </nav>
+        )}
+      </div>
+
+      {/* Bulk actions */}
+      {selectedInvoiceIds.length > 0 && (
+        <div
+          role="region"
+          aria-label="Bulk actions"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 glass-dropdown rounded-full px-5 py-2.5 shadow-float flex items-center gap-3 z-40 animate-fade-up max-w-[calc(100vw-32px)] flex-wrap justify-center"
+        >
+          <span className="text-[13px] font-bold text-ink">
+            {selectedInvoiceIds.length} selected
+          </span>
+          <span className="h-4 w-px bg-surface-strong" aria-hidden="true"></span>
           <button
+            type="button"
             onClick={() => {
-              selectedInvoiceIds.forEach((id) => {
-                window.open(`/api/invoices/${id}/pdf`, '_blank')
-              })
-              toast.success(`Opening ${selectedInvoiceIds.length} PDF invoices for download`)
+              selectedInvoiceIds.forEach((id) => window.open(pdfUrl(id), '_blank'))
             }}
-            className="px-4 py-1.5 rounded-full bg-[#2F66F6] text-white text-[12px] font-semibold hover:bg-[#2554D4] flex items-center gap-1.5 btn-press cursor-pointer shadow-xs"
+            className="btn-primary btn-sm"
           >
-            <Download className="w-3.5 h-3.5" />
-            Download PDFs
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            Open PDFs
           </button>
           <button
+            type="button"
+            disabled={bulkDeleteMutation.isPending}
             onClick={() => {
-              if (confirm(`Are you sure you want to delete all ${selectedInvoiceIds.length} selected invoice(s)?`)) {
+              if (
+                window.confirm(
+                  `Remove ${selectedInvoiceIds.length} selected invoice(s)?\n\nUnpaid invoices are cancelled and kept on record, drafts are deleted, and invoices with payments are skipped.`
+                )
+              ) {
                 bulkDeleteMutation.mutate(selectedInvoiceIds)
               }
             }}
-            className="px-4 py-1.5 rounded-full bg-rose-600 text-white text-[12px] font-semibold hover:bg-rose-700 flex items-center gap-1.5 btn-press cursor-pointer shadow-xs"
+            className="btn-danger btn-sm"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete ({selectedInvoiceIds.length})
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            {bulkDeleteMutation.isPending ? 'Removing…' : 'Remove'}
           </button>
-          <button
-            onClick={() => setSelectedInvoiceIds([])}
-            className="text-[12px] font-semibold text-[#6B7280] hover:text-[#111827] btn-press cursor-pointer"
-          >
-            Clear
+          <button type="button" onClick={() => setSelectedInvoiceIds([])} className="text-[12px] font-semibold text-ink-secondary hover:text-ink px-2 rounded">
+            Clear selection
           </button>
         </div>
       )}
 
-      {/* Invoice Details Modal */}
-      {viewInvoice && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-3 sm:p-6 flex justify-center items-start sm:items-center"
-          onClick={() => setViewInvoice(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-[24px] max-w-3xl w-full shadow-2xl border border-[#EEF0F4] flex flex-col max-h-[92vh] my-auto overflow-hidden modal-animate-enter"
-          >
-            {/* Pinned Header */}
-            <div className="flex items-center justify-between p-5 sm:p-6 pb-4 border-b border-[#EEF0F4] flex-shrink-0 bg-white">
+      {/* Invoice details */}
+      <Modal
+        open={!!viewInvoice}
+        onClose={() => setViewInvoice(null)}
+        size="xl"
+        title={viewInvoice ? `Invoice ${viewInvoice.invoice_number}` : ''}
+        headerExtra={viewInvoice ? <StatusBadge status={viewInvoice.status} /> : null}
+        description={viewInvoice ? `Dated ${formatDate(viewInvoice.invoice_date)} · Sri Laxmi Gayatri Traders` : undefined}
+        footer={
+          viewInvoice && (
+            <>
+              <a href={pdfUrl(viewInvoice.id)} target="_blank" rel="noopener" className="btn-secondary btn-sm">
+                <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                Print / PDF
+              </a>
+              {viewInvoice.status !== 'CANCELLED' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = viewInvoice.id
+                    setViewInvoice(null)
+                    navigate(`/invoices/edit/${id}`)
+                  }}
+                  className="btn-secondary btn-sm"
+                >
+                  <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Edit
+                </button>
+              )}
+              {canTakePayment(viewInvoice) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const inv = viewInvoice
+                    setViewInvoice(null)
+                    openPayment(inv)
+                  }}
+                  className="btn-primary btn-sm"
+                >
+                  <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+                  Record payment
+                </button>
+              )}
+            </>
+          )
+        }
+      >
+        {viewInvoice && (
+          <div className="space-y-4">
+            <dl className="border border-line rounded-[14px] bg-surface-muted p-4 grid grid-cols-1 sm:grid-cols-2 gap-y-3 gap-x-6 text-[12.5px]">
               <div>
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <h2 className="text-[18px] font-bold text-[#111827]">
-                    Invoice: {viewInvoice.invoice_number}
-                  </h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EAF1FF] text-[#2F66F6]">
-                    {viewInvoice.status}
-                  </span>
-                  {viewInvoice.status !== 'CANCELLED' && (
-                    <button
-                      onClick={() => {
-                        const id = viewInvoice.id
-                        setViewInvoice(null)
-                        navigate(`/invoices/edit/${id}`)
-                      }}
-                      className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EAF1FF] text-[#2F66F6] hover:bg-blue-100 flex items-center gap-1 transition-all cursor-pointer"
-                      title="Edit this invoice"
-                    >
-                      <Edit2 className="w-3 h-3" />
-                      Edit
-                    </button>
-                  )}
-                </div>
-                <p className="text-[12px] text-[#6B7280] mt-0.5">
-                  Issued on {formatDate(viewInvoice.invoice_date)} • Sri Laxmi Gayatri Traders
-                </p>
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Bill to</dt>
+                <dd className="font-bold text-ink text-[13.5px]">{viewInvoice.customer_name_snapshot}</dd>
+                {viewInvoice.customer_area_snapshot && <dd className="text-ink-secondary">{viewInvoice.customer_area_snapshot}</dd>}
               </div>
-              <button
-                onClick={() => setViewInvoice(null)}
-                className="w-8 h-8 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280] cursor-pointer flex-shrink-0 ml-2"
-                title="Close modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Scrollable Modal Content */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4 min-h-0">
-              {/* BILL TO / BUYER DETAILS Card */}
-              <div className="border border-[#E2E8F0] rounded-[16px] bg-[#F8FAFC] overflow-hidden shadow-xs">
-                <div className="bg-[#F1F5F9] px-4 py-2 border-b border-[#E2E8F0] text-[10.5px] font-bold uppercase tracking-wider text-[#475569]">
-                  BILL TO / BUYER DETAILS
-                </div>
-                <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-y-3 gap-x-6 text-[12.5px]">
-                  <div className="flex items-baseline justify-between md:justify-start gap-2">
-                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Shop Name:</span>
-                    <span className="font-bold text-[#0F172A] text-[13.5px]">{viewInvoice.customer_name_snapshot}</span>
-                  </div>
-                  <div className="flex items-baseline justify-between md:justify-start gap-2">
-                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">State:</span>
-                    <span className="font-semibold text-[#0F172A]">Telangana (Code: 36)</span>
-                  </div>
-                  <div className="flex items-baseline justify-between md:justify-start gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-[#F1F5F9]">
-                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Area / Location:</span>
-                    <span className="font-semibold text-[#0F172A]">{viewInvoice.customer_area_snapshot || 'Hyderabad'}</span>
-                  </div>
-                  <div className="flex items-baseline justify-between md:justify-start gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-[#F1F5F9]">
-                    <span className="text-[#64748B] font-medium text-[11px] uppercase tracking-wide min-w-[110px]">Payment Mode:</span>
-                    <span className="font-semibold text-[#0F172A]">Cash / Credit (Wholesale)</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Line Items Table */}
               <div>
-                {isDetailsLoading ? (
-                  <div className="py-8 text-center text-[12px] text-[#6B7280]">
-                    Loading invoice line items…
-                  </div>
-                ) : (
-                  <div className="border border-[#E2E8F0] rounded-[16px] overflow-hidden shadow-xs">
-                    <table className="w-full text-left text-[12.5px]">
-                      <thead className="bg-[#F8FAFC] text-[10px] uppercase font-bold text-[#475569] border-b border-[#CBD5E1]">
-                        <tr>
-                          <th className="py-3 px-3.5 text-center w-14">S.No.</th>
-                          <th className="py-3 px-4">Description of Goods</th>
-                          <th className="py-3 px-3 text-center w-20">Qty</th>
-                          <th className="py-3 px-4 text-right w-36">Unit Price (₹)</th>
-                          <th className="py-3 px-4 text-right w-36">Amount (₹)</th>
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Invoice type</dt>
+                <dd className="font-semibold text-ink">
+                  {viewInvoice.invoice_type === 'CURRENT' ? 'Current bill only' : 'All bills (with history)'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Paid</dt>
+                <dd className="font-semibold text-success-ink font-mono">{formatCurrency(viewInvoice.amount_paid)}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Balance due</dt>
+                <dd className="font-semibold text-ink font-mono">
+                  {viewInvoice.status === 'CANCELLED' ? '—' : formatCurrency(viewInvoice.balance_due)}
+                </dd>
+              </div>
+            </dl>
+
+            {isDetailsLoading ? (
+              <LoadingState label="Loading line items…" className="py-8" />
+            ) : (
+              <div className="border border-line rounded-[14px] overflow-x-auto">
+                <table className="w-full text-left text-[12.5px] min-w-[520px]">
+                  <caption className="sr-only">Line items</caption>
+                  <thead className="table-head">
+                    <tr>
+                      <th scope="col" className="py-2.5 px-3.5 text-center w-14">#</th>
+                      <th scope="col" className="py-2.5 px-4">Description</th>
+                      <th scope="col" className="py-2.5 px-3 text-right w-20">Qty</th>
+                      <th scope="col" className="py-2.5 px-4 text-right w-32">Unit price</th>
+                      <th scope="col" className="py-2.5 px-4 text-right w-32">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {(fullInvoiceData?.items || []).map((it: any, idx: number) => {
+                      const qty = Number(it.quantity || 0)
+                      const unit = Number(it.unit_price || 0)
+                      return (
+                        <tr key={it.id || idx}>
+                          <td className="py-2.5 px-3.5 text-center text-ink-muted">{idx + 1}</td>
+                          <td className="py-2.5 px-4 font-semibold text-ink">{it.product_name_snapshot}</td>
+                          <td className="py-2.5 px-3 text-right text-ink-body">{qty}</td>
+                          <td className="py-2.5 px-4 text-right text-ink-body font-mono">{formatCurrency(unit)}</td>
+                          <td className="py-2.5 px-4 text-right font-bold text-ink font-mono">
+                            {formatCurrency(it.line_total ?? qty * unit)}
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#F1F5F9]">
-                        {fullInvoiceData?.items && fullInvoiceData.items.length > 0 ? (
-                          fullInvoiceData.items.map((it: any, idx: number) => {
-                            const qty = Number(it.quantity || 0)
-                            const unitPrice = Number(it.unit_price || 0)
-                            const lineAmt = qty * unitPrice
-                            return (
-                              <tr key={it.id || idx} className="hover:bg-[#F8FAFC]/70 transition-colors">
-                                <td className="py-3 px-3.5 text-center text-[#64748B] font-medium">{idx + 1}</td>
-                                <td className="py-3 px-4 font-semibold text-[#0F172A]">
-                                  {it.product_name_snapshot}
-                                </td>
-                                <td className="py-3 px-3 text-center text-[#334155] font-medium">
-                                  {qty}
-                                </td>
-                                <td className="py-3 px-4 text-right text-[#334155] font-mono">
-                                  {formatCurrency(unitPrice)}
-                                </td>
-                                <td className="py-3 px-4 text-right font-bold text-[#0F172A] font-mono">
-                                  {formatCurrency(lineAmt)}
-                                </td>
-                              </tr>
-                            )
-                          })
-                        ) : (
-                          <tr>
-                            <td colSpan={5} className="py-6 text-center text-[#64748B] text-[12px]">
-                              {viewInvoice.items_count} items recorded
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                      <tfoot>
-                        {(() => {
-                          const items = fullInvoiceData?.items || []
-                          const totalQty = items.reduce((acc: number, it: any) => acc + Number(it.quantity || 0), 0)
-                          return (
-                            <tr className="bg-[#F8FAFC] border-t-2 border-[#CBD5E1] text-[12px] font-bold text-[#0F172A]">
-                              <td colSpan={2} className="py-3 px-4 text-left">
-                                Total Items: {items.length || viewInvoice.items_count}
-                              </td>
-                              <td className="py-3 px-3 text-center font-bold">
-                                {totalQty > 0 ? totalQty : ''}
-                              </td>
-                              <td className="py-3 px-4 text-right text-[#475569] font-semibold">
-                                Current Order Total:
-                              </td>
-                              <td className="py-3 px-4 text-right font-extrabold text-[#0F172A] font-mono">
-                                {formatCurrency(viewInvoice.grand_total)}
-                              </td>
-                            </tr>
-                          )
-                        })()}
-                      </tfoot>
-                    </table>
-                  </div>
-                )}
+                      )
+                    })}
+                  </tbody>
+                  <tfoot>
+                    {Number(fullInvoiceData?.extra_charges) > 0 && (
+                      <tr className="border-t border-line text-[12.5px]">
+                        <td colSpan={4} className="py-2.5 px-4 text-right text-ink-secondary">
+                          {fullInvoiceData?.extra_charges_description || 'Extra charges'}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-semibold font-mono text-ink">
+                          {formatCurrency(fullInvoiceData?.extra_charges)}
+                        </td>
+                      </tr>
+                    )}
+                    <tr className="bg-surface-emphasis text-ink-inverse">
+                      <td colSpan={4} className="py-3 px-4 text-right text-[11px] font-bold uppercase tracking-wider text-ink-inverse/75">
+                        Grand total
+                      </td>
+                      <td className="py-3 px-4 text-right text-[16px] font-extrabold font-mono">
+                        {formatCurrency(viewInvoice.grand_total)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
+            )}
 
-              {/* Bottom Section: Amount in Words + Grand Total */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                {/* Left Column (7 cols): Amount Chargeable in Words */}
-                <div className="md:col-span-7 border border-[#DDD6FE] bg-[#FAF5FF] rounded-[16px] p-4 flex flex-col justify-center shadow-xs">
-                  <span className="text-[10px] font-bold text-[#7C3AED] uppercase tracking-wider block mb-1">
-                    AMOUNT CHARGEABLE (IN WORDS):
-                  </span>
-                  <span className="text-[13px] font-bold text-[#1E1B4B] leading-snug">
-                    {amountToWordsINR(viewInvoice.grand_total)}
-                  </span>
-                </div>
-
-                {/* Right Column (5 cols): Order Total & Grand Total */}
-                <div className="md:col-span-5 border border-[#E2E8F0] bg-white rounded-[16px] overflow-hidden shadow-xs flex flex-col justify-between">
-                  <div className="p-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex justify-between items-center text-[12px]">
-                    <span className="text-[#475569] font-medium">Current Order Total:</span>
-                    <span className="font-bold text-[#0F172A] font-mono">
-                      {formatCurrency(viewInvoice.grand_total)}
-                    </span>
-                  </div>
-                  <div className="p-3.5 bg-[#0F172A] text-white flex justify-between items-center">
-                    <span className="text-[11px] font-extrabold text-[#CBD5E1] tracking-wider uppercase">
-                      GRAND TOTAL:
-                    </span>
-                    <span className="text-[20px] font-extrabold text-white font-mono">
-                      {formatCurrency(viewInvoice.grand_total)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Pinned Footer with Action Buttons */}
-            <div className="p-4 sm:p-5 border-t border-[#EEF0F4] flex flex-wrap items-center justify-between gap-3 flex-shrink-0 bg-[#F8FAFC] rounded-b-[24px]">
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  onClick={() => handleDownloadPdf(viewInvoice.id, viewInvoice.invoice_number)}
-                  className="px-4 py-2 rounded-full border border-[#EEF0F4] bg-white text-[#111827] hover:bg-[#F9FAFB] text-[12px] font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer btn-press"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#2F66F6]" />
-                  Download PDF
-                </button>
-                <button
-                  onClick={() => handlePrint(viewInvoice.id)}
-                  className="px-4 py-2 rounded-full border border-[#EEF0F4] bg-white text-[#111827] hover:bg-[#F9FAFB] text-[12px] font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer btn-press"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#6B7280]" />
-                  Print
-                </button>
-                {viewInvoice.status !== 'CANCELLED' && (
-                  <button
-                    onClick={() => {
-                      const id = viewInvoice.id
-                      setViewInvoice(null)
-                      navigate(`/invoices/edit/${id}`)
-                    }}
-                    className="px-4 py-2 rounded-full border border-[#2F66F6]/30 bg-[#EAF1FF] text-[#2F66F6] hover:bg-blue-100 text-[12px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer btn-press"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                    Edit Invoice
-                  </button>
-                )}
-                {viewInvoice.balance_due > 0 && (
-                  <button
-                    onClick={() => {
-                      const inv = viewInvoice
-                      setViewInvoice(null)
-                      setPaymentModalInvoice(inv)
-                      setPaymentAmount(inv.balance_due.toString())
-                    }}
-                    className="px-4 py-2 rounded-full bg-[#EAF1FF] text-[#2F66F6] hover:bg-blue-100 text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer btn-press"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    Record Payment
-                  </button>
-                )}
-              </div>
-              <button
-                onClick={() => setViewInvoice(null)}
-                className="px-6 py-2 rounded-full bg-[#2F66F6] text-white text-[12px] font-semibold hover:bg-[#2554D4] shadow-xs cursor-pointer btn-press ml-auto"
-              >
-                Close
-              </button>
+            <div className="border border-accent-line bg-accent-soft rounded-[14px] p-4">
+              <span className="text-[11px] font-bold text-accent-ink uppercase tracking-wider block mb-1">Amount in words</span>
+              <span className="text-[13px] font-bold text-accent-ink leading-snug">{amountToWordsINR(viewInvoice.grand_total)}</span>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
-      {/* Record Payment Modal */}
-      {paymentModalInvoice && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs overflow-y-auto p-4 flex justify-center items-start sm:items-center"
-          onClick={() => setPaymentModalInvoice(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-[24px] max-w-md w-full p-6 shadow-2xl border border-[#EEF0F4] my-auto animate-in fade-in zoom-in-95 duration-150"
+      {/* Record payment */}
+      <Modal
+        open={!!paymentModalInvoice}
+        onClose={closePayment}
+        busy={paymentMutation.isPending}
+        size="sm"
+        title="Record payment"
+        description={paymentModalInvoice ? `${paymentModalInvoice.invoice_number} · ${paymentModalInvoice.customer_name_snapshot}` : undefined}
+        footer={
+          <>
+            <button type="button" onClick={closePayment} disabled={paymentMutation.isPending} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" form="payment-form" disabled={paymentMutation.isPending} aria-busy={paymentMutation.isPending} className="btn-primary">
+              {paymentMutation.isPending ? 'Saving…' : 'Record payment'}
+            </button>
+          </>
+        }
+      >
+        {paymentModalInvoice && (
+          <form
+            id="payment-form"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              submitPayment()
+            }}
+            className="flex flex-col gap-4"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-[#EEF0F4]">
-              <h2 className="text-[16px] font-bold text-[#111827]">
-                Record Payment - {paymentModalInvoice.invoice_number}
-              </h2>
-              <button
-                onClick={() => setPaymentModalInvoice(null)}
-                className="w-7 h-7 rounded-full border border-[#EEF0F4] hover:bg-[#F9FAFB] flex items-center justify-center text-[#6B7280] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="py-3 text-[13px]">
-              <div className="flex justify-between py-1 text-[#6B7280]">
-                <span>Total Amount:</span>
-                <span className="font-semibold text-[#111827]">{formatCurrency(paymentModalInvoice.grand_total)}</span>
+            <dl className="rounded-[12px] bg-surface-sunken border border-line p-3 text-[13px] flex flex-col gap-1">
+              <div className="flex justify-between text-ink-secondary">
+                <dt>Invoice total</dt>
+                <dd className="font-semibold text-ink font-mono">{formatCurrency(paymentModalInvoice.grand_total)}</dd>
               </div>
-              <div className="flex justify-between py-1 text-[#6B7280]">
-                <span>Outstanding Balance:</span>
-                <span className="font-bold text-[#2F66F6]">{formatCurrency(paymentModalInvoice.balance_due)}</span>
+              <div className="flex justify-between text-ink-secondary">
+                <dt>Balance due</dt>
+                <dd className="font-bold text-primary-ink font-mono">{formatCurrency(paymentModalInvoice.balance_due)}</dd>
               </div>
-            </div>
+            </dl>
 
-            <div className="flex flex-col gap-3 mt-2">
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Payment Amount (₹)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  max={paymentModalInvoice.balance_due}
-                  value={paymentAmount}
-                  onChange={(e) => setPaymentAmount(e.target.value)}
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                />
-              </div>
-
-              <div>
-                <label className="text-[12px] font-semibold text-[#111827] block mb-1">
-                  Payment Mode
-                </label>
-                <select
-                  value={paymentMode}
-                  onChange={(e) => setPaymentMode(e.target.value)}
-                  className="w-full h-[40px] px-3.5 bg-[#F9FAFB] border border-[#EEF0F4] rounded-[10px] text-[13px] text-[#111827] outline-none focus:border-[#2F66F6]"
-                >
-                  <option value="CASH">Cash</option>
-                  <option value="UPI">UPI</option>
-                  <option value="NEFT">Bank Transfer (NEFT/RTGS)</option>
-                  <option value="CHEQUE">Cheque</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-3 pt-3 border-t border-[#EEF0F4]">
-              <button
-                type="button"
-                onClick={() => setPaymentModalInvoice(null)}
-                className="px-4 py-2 rounded-full border border-[#EEF0F4] text-[13px] font-semibold text-[#111827] hover:bg-[#F9FAFB] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={paymentMutation.isPending || !paymentAmount}
-                onClick={() => {
-                  paymentMutation.mutate({
-                    id: paymentModalInvoice.id,
-                    amount: parseFloat(paymentAmount),
-                    payment_mode: paymentMode,
-                  })
+            <div>
+              <label htmlFor={paymentAmountId} className="field-label">
+                Amount received (₹)
+              </label>
+              <input
+                id={paymentAmountId}
+                type="number"
+                inputMode="decimal"
+                min="0.01"
+                step="0.01"
+                max={paymentModalInvoice.balance_due}
+                value={paymentAmount}
+                onChange={(e) => {
+                  setPaymentAmount(e.target.value)
+                  setPaymentError('')
                 }}
-                className="px-6 py-2 rounded-full bg-[#2F66F6] text-white text-[13px] font-semibold hover:bg-[#2554D4] cursor-pointer"
-              >
-                {paymentMutation.isPending ? 'Processing…' : 'Record Payment'}
-              </button>
+                aria-invalid={paymentError ? true : undefined}
+                aria-describedby={paymentError ? `${paymentAmountId}-err` : undefined}
+                className="field-input"
+              />
+              {paymentError && (
+                <p id={`${paymentAmountId}-err`} role="alert" className="field-error">
+                  {paymentError}
+                </p>
+              )}
             </div>
-          </div>
-        </div>
-      )}
+
+            <div>
+              <label htmlFor={paymentModeId} className="field-label">
+                Payment mode
+              </label>
+              <select id={paymentModeId} value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="field-input">
+                <option value="CASH">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="NEFT">Bank transfer (NEFT/RTGS)</option>
+                <option value="CHEQUE">Cheque</option>
+              </select>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   )
 }

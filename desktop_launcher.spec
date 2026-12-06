@@ -14,7 +14,8 @@ from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 block_cipher = None
 
 # Base directories
-project_root = Path.cwd().resolve()
+# SPECPATH is the directory containing this spec file; never rely on the CWD.
+project_root = Path(SPECPATH).resolve()
 backend_dir = project_root / "backend"
 
 # Ensure backend and project root are in Python path during analysis
@@ -23,15 +24,36 @@ if str(project_root) not in sys.path:
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-# Collect data files for reportlab and xhtml2pdf if present
+# Collect data files and submodules for reportlab and xhtml2pdf if present
 datas = []
+extra_hidden = []
+extra_binaries = []
+
+# Collect Microsoft Visual C++ 2015-2022 Runtime and Universal CRT DLLs
+sys32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+vc_dll_names = [
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+    "msvcp140.dll",
+    "msvcp140_1.dll",
+    "msvcp140_2.dll",
+    "msvcp140_atomic_wait.dll",
+    "msvcp140_codecvt_ids.dll",
+]
+for dll_name in vc_dll_names:
+    p = sys32 / dll_name
+    if p.exists():
+        extra_binaries.append((str(p), "."))
+
 try:
     datas += collect_data_files('reportlab')
+    extra_hidden += collect_submodules('reportlab')
 except Exception:
     pass
 
 try:
     datas += collect_data_files('xhtml2pdf')
+    extra_hidden += collect_submodules('xhtml2pdf')
 except Exception:
     pass
 
@@ -80,7 +102,10 @@ hidden_imports = [
     'starlette.routing',
 
     # Database & ORM
+    'sqlite3',
     'sqlalchemy',
+    'sqlalchemy.dialects.sqlite',
+    'sqlalchemy.dialects.sqlite.pysqlite',
     'sqlalchemy.dialects.postgresql',
     'sqlalchemy.dialects.postgresql.psycopg2',
     'sqlalchemy.dialects.postgresql.psycopg',
@@ -149,22 +174,14 @@ hidden_imports = [
     'app.api.payments',
     'app.api.settings',
     'app.api.reports',
-    'app.api.voice',
-
-    # Groq AI Voice Agent & Dependencies
-    'groq',
-    'distro',
     'sniffio',
-    'app.schemas.voice',
-    'app.services.groq_voice_service',
-    'app.services.voice_tool_registry',
-    'app.services.pending_action_service',
 ]
+hidden_imports += extra_hidden
 
 a = Analysis(
-    ['desktop_launcher.py'],
-    pathex=['.', 'backend'],
-    binaries=[],
+    [str(project_root / 'desktop_launcher.py')],
+    pathex=[str(project_root), str(backend_dir)],
+    binaries=extra_binaries,
     datas=datas,
     hiddenimports=hidden_imports,
     hookspath=[],
@@ -198,7 +215,7 @@ exe_gui = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,  # UPX can corrupt python311.dll / VCRUNTIME140.dll
     console=False,  # Windowed GUI application
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -218,7 +235,7 @@ exe_cli = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,  # UPX can corrupt python311.dll / VCRUNTIME140.dll
     console=True,  # Console application for CLI terminal output
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -235,7 +252,7 @@ coll = COLLECT(
     a.zipfiles,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,  # UPX can corrupt python311.dll / VCRUNTIME140.dll
     upx_exclude=[],
     name='BB_EXCEL',
 )

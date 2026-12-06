@@ -80,6 +80,8 @@ if (-not $isConnected) {
     $candidatePgsql = @(
         (Join-Path $ProjectRoot "pgsql"),
         (Join-Path $ProjectRoot "dist\BB_EXCEL\pgsql"),
+        (Join-Path $ProjectRoot "dist\BB_EXL\pgsql"),
+        "C:\Program Files\PostgreSQL\16",
         (Join-Path $ScriptDir "..\pgsql")
     ) | Where-Object { Test-Path (Join-Path $_ "bin\postgres.exe") } | Select-Object -First 1
 
@@ -202,7 +204,6 @@ if not user_env.exists():
     admin_pw = secrets.token_urlsafe(12)
     content = f'''# BB_EXL Local Configuration
 PROJECT_NAME="BB_EXL — Sri Laxmi Gayatri Traders"
-VERSION="1.0.0"
 ENVIRONMENT="production"
 
 # Native PostgreSQL Configuration
