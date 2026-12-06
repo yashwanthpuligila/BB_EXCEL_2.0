@@ -6,6 +6,7 @@ from app.models.invoice import Invoice, InvoiceItem, InvoiceType, InvoiceStatus
 from app.models.payment import Payment, PaymentMode
 from app.models.settings import BusinessSettings
 from app.models.audit import InvoiceAuditLog, ImportJob
+from app.models.invoice_form import InvoiceFormLayout, InvoiceCustomFieldValue
 
 __all__ = [
     "Base",
@@ -26,4 +27,6 @@ __all__ = [
     "BusinessSettings",
     "InvoiceAuditLog",
     "ImportJob",
+    "InvoiceFormLayout",
+    "InvoiceCustomFieldValue",
 ]

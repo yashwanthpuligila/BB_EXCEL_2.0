@@ -101,6 +101,17 @@ export interface Invoice {
   notes?: string | null
   created_at: string
   items?: InvoiceItem[]
+  /** Values of custom invoice fields (detail responses only) */
+  custom_fields?: InvoiceCustomFieldValue[]
+}
+
+export interface InvoiceCustomFieldValue {
+  key: string
+  /** Label and type as they were when the value was saved */
+  label: string
+  type: string
+  value: string
+  show_on_pdf: boolean
 }
 
 export interface DashboardSummary {

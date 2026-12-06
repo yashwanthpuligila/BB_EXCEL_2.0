@@ -151,6 +151,7 @@ hidden_imports = [
     'app.models.payment',
     'app.models.settings',
     'app.models.audit',
+    'app.models.invoice_form',
     'app.schemas',
     'app.schemas.auth',
     'app.schemas.customer',
@@ -160,6 +161,7 @@ hidden_imports = [
     'app.schemas.settings',
     'app.schemas.dashboard',
     'app.schemas.reports',
+    'app.schemas.invoice_form',
     'app.services',
     'app.services.seed_service',
     'app.services.data_reset_service',
@@ -167,6 +169,7 @@ hidden_imports = [
     'app.services.invoice_service',
     'app.services.pdf_service',
     'app.services.excel_service',
+    'app.services.invoice_form_service',
     'app.api',
     'app.api.auth',
     'app.api.dashboard',
@@ -176,6 +179,7 @@ hidden_imports = [
     'app.api.payments',
     'app.api.settings',
     'app.api.reports',
+    'app.api.invoice_form',
     'sniffio',
 ]
 hidden_imports += extra_hidden

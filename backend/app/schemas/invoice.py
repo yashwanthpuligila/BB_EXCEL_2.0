@@ -1,8 +1,10 @@
 import uuid
 from datetime import datetime, date
 from decimal import Decimal
+from typing import Any
 from pydantic import BaseModel
 from app.models.invoice import InvoiceType, InvoiceStatus
+from app.schemas.invoice_form import InvoiceCustomFieldValueResponse
 
 class InvoiceItemCreate(BaseModel):
     product_id: uuid.UUID | None = None
@@ -45,6 +47,8 @@ class InvoiceCreate(BaseModel):
     extra_charges: Decimal = Decimal("0.00")
     extra_charges_description: str | None = None
     notes: str | None = None
+    # Values of the custom fields on the user's invoice form, keyed by field key.
+    custom_fields: dict[str, Any] | None = None
 
 class InvoiceUpdate(BaseModel):
     customer_id: uuid.UUID | None = None
@@ -57,6 +61,8 @@ class InvoiceUpdate(BaseModel):
     extra_charges: Decimal | None = None
     extra_charges_description: str | None = None
     notes: str | None = None
+    # None leaves stored custom field values unchanged; only the keys sent are changed.
+    custom_fields: dict[str, Any] | None = None
 
 class InvoiceResponse(BaseModel):
     id: uuid.UUID
@@ -92,6 +98,7 @@ class InvoiceDetailResponse(InvoiceResponse):
     notes: str | None = None
     items: list[InvoiceItemResponse] = []
     payments_count: int = 0
+    custom_fields: list[InvoiceCustomFieldValueResponse] = []
 
 class BulkDeleteRequest(BaseModel):
     invoice_ids: list[uuid.UUID]

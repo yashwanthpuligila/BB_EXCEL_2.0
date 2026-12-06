@@ -9,6 +9,7 @@ import type {
   BusinessSettings,
   CustomerSuggestions
 } from '@/types'
+import type { InvoiceFormLayout } from '@/lib/invoiceForm/layout'
 
 export const api = axios.create({
   baseURL: '/api',
@@ -109,6 +110,31 @@ export const invoicesApi = {
   recordPayment: (id: string, data: { amount: number; payment_mode: string; notes?: string }) =>
     api.post(`/invoices/${id}/payments`, data).then((res) => res.data),
   downloadPdfUrl: (id: string) => `/api/invoices/${id}/pdf`,
+}
+
+// Create Invoice form layout (per user, with an administrator business default)
+export interface InvoiceFormLayoutResponse {
+  /** null: the built-in layout */
+  layout: InvoiceFormLayout | null
+  source: 'user' | 'business' | 'system'
+  has_user_layout: boolean
+  business_default: InvoiceFormLayout | null
+  business_default_updated_at: string | null
+  can_edit_business_default: boolean
+  updated_at: string | null
+  warning: string | null
+}
+
+export const invoiceFormApi = {
+  getLayout: () => api.get<InvoiceFormLayoutResponse>('/invoice-form/layout').then((res) => res.data),
+  saveLayout: (layout: InvoiceFormLayout) =>
+    api.put<InvoiceFormLayoutResponse>('/invoice-form/layout', { layout }).then((res) => res.data),
+  /** Forget this user's layout: back to the business default (or the built-in layout) */
+  resetLayout: () => api.delete<InvoiceFormLayoutResponse>('/invoice-form/layout').then((res) => res.data),
+  saveBusinessDefault: (layout: InvoiceFormLayout) =>
+    api.put<InvoiceFormLayoutResponse>('/invoice-form/business-default', { layout }).then((res) => res.data),
+  removeBusinessDefault: () =>
+    api.delete<InvoiceFormLayoutResponse>('/invoice-form/business-default').then((res) => res.data),
 }
 
 // Settings API

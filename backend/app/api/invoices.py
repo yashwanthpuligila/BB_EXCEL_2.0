@@ -22,6 +22,7 @@ from app.services.invoice_service import (
     quantize_amount
 )
 from app.services.pdf_service import generate_invoice_pdf_bytes
+from app.services.invoice_form_service import apply_custom_field_values, custom_field_values_payload
 from app.schemas.invoice import (
     InvoiceCreate,
     InvoiceUpdate,
@@ -255,6 +256,9 @@ async def create_invoice(
         )
         db.add(item_obj)
 
+    # 4.5 Custom field values from the user's invoice form (validated; a bad value cancels the whole save)
+    apply_custom_field_values(db, invoice, current_user, req.custom_fields, creating=True)
+
     # 5. Audit Log
     log_invoice_action(db, invoice.id, "CREATED", current_user.id, {"grand_total": str(calc["grand_total"])})
 
@@ -322,7 +326,8 @@ async def get_invoice_details(
         created_at=invoice.created_at,
         updated_at=invoice.updated_at,
         items=items_resp,
-        payments_count=len(invoice.payments)
+        payments_count=len(invoice.payments),
+        custom_fields=custom_field_values_payload(invoice),
     )
 
 @router.put("/{invoice_id}", response_model=InvoiceDetailResponse)
@@ -463,6 +468,8 @@ async def update_invoice(
         invoice.extra_charges = quantize_amount(req.extra_charges)
         invoice.grand_total = quantize_amount(invoice.taxable_value + invoice.total_tax + invoice.extra_charges)
         invoice.balance_due = quantize_amount(invoice.grand_total - invoice.amount_paid)
+
+    apply_custom_field_values(db, invoice, current_user, req.custom_fields, creating=False)
 
     log_invoice_action(db, invoice.id, "UPDATED", current_user.id, {"grand_total": str(invoice.grand_total)})
 

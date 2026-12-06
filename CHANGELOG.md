@@ -2,6 +2,21 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
+## [Unreleased]
+
+### Added
+- **Customise form** on the Create Invoice page (staff and administrators). In Customise form mode every block gets a toolbar: drag to reorder (or move up/down and between the main and side columns with buttons), edit the title, description, width and which built-in fields it shows, hide/show, duplicate (custom, divider and text blocks) and delete optional blocks. A block library adds Payment details, Delivery/shipping details, Discount details, Terms/remarks, Notes and reference, Custom fields, Divider/spacer and Information/text blocks. The page below is a live preview; nothing is saved until **Save changes**. **Cancel** and **Reset** (to the business default or the original layout) ask before discarding anything, and deleting a block asks first.
+- **Custom invoice fields**: short text, long text, number, date, dropdown and checkbox, each with label, placeholder, help text, required/optional, default value, dropdown options, visible/hidden, full/half/third width and "print on the invoice PDF". Common fields (PO number, delivery date, vehicle number, salesperson, transport name, e-way bill number, customer reference, internal remarks) are one click away. Values are checked in the form and again by the server, saved with the invoice, shown when it is reopened or viewed, added to the invoice Excel export ("Additional details" column) and printed on the PDF in an "Additional details" box (only when an invoice has printable values, so other invoices print exactly as before).
+- Layouts are saved **per user**. Administrators can **Save as business default** for everyone who has not customised their own form, and remove it again. Users can go back to the business default at any time. Existing users keep the current page until they customise it.
+
+### Safety
+- Customer, product lines (quantity, price), totals and the Create invoice button cannot be removed. Required blocks can be moved, renamed, resized or collapsed; a collapsed one shows as a bar that opens on demand (and opens by itself when it holds an error), with a warning and a one-click **Restore default layout**. The Create invoice / Save changes buttons sit outside every configurable block.
+- Layouts are plain data from a fixed list of block types; HTML or script is never run. All text is length-capped, cleaned of control characters, shown as plain text and HTML-escaped on the PDF.
+- Editing an invoice changes only the custom fields the form shows: values of hidden fields, or of fields from another user's layout, are kept and shown read-only.
+
+### Upgrading
+- Two new tables (`invoice_form_layouts`, `invoice_custom_field_values`) are added at start-up; no existing table or invoice is changed. An Alembic revision with the same tables is included. A full business data reset also clears saved form layouts; a normal reset keeps them.
+
 ## [1.5.1] - 2026-12-06
 
 ### Fixed

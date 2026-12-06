@@ -16,6 +16,9 @@ interface CustomerSuggestionsProps {
   addedProductIds: Set<string>
   disabled?: boolean
   onAdd: (suggestion: ProductSuggestion) => void
+  /** Custom block title / description from the invoice form layout */
+  title?: string
+  description?: string
 }
 
 const qtyText = (value: number | string, unit: string) => `${Number(value).toLocaleString('en-IN')} ${unit}`.trim()
@@ -31,6 +34,8 @@ export const CustomerSuggestions: React.FC<CustomerSuggestionsProps> = ({
   addedProductIds,
   disabled,
   onAdd,
+  title = 'Suggested for this customer',
+  description,
 }) => {
   const headingId = useId()
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
@@ -145,7 +150,7 @@ export const CustomerSuggestions: React.FC<CustomerSuggestionsProps> = ({
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
         <h2 id={headingId} className="text-[15px] font-bold text-ink flex items-center gap-2">
           <Repeat className="w-4 h-4 text-primary-accent" aria-hidden="true" />
-          Suggested for this customer
+          {title}
         </h2>
         {customerId && suggestions.length > 0 && (
           <span className="text-[11.5px] text-ink-muted">
@@ -153,6 +158,7 @@ export const CustomerSuggestions: React.FC<CustomerSuggestionsProps> = ({
           </span>
         )}
       </div>
+      {description && <p className="text-[12px] text-ink-muted -mt-1.5 mb-3">{description}</p>}
       {body}
     </section>
   )

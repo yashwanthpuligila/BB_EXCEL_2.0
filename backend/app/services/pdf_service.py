@@ -1,4 +1,5 @@
 import io
+from html import escape
 from decimal import Decimal
 from datetime import date
 from app.models.invoice import Invoice
@@ -55,8 +56,39 @@ def amount_to_words_inr(amount: Decimal | float | int) -> str:
     words += " Only"
     return words
 
+def custom_fields_html(invoice: Invoice) -> str:
+    """
+    "Additional details" box with the invoice's custom field values marked to print. Empty when
+    there are none, so invoices without custom fields print exactly as before. Every label and
+    value is HTML-escaped: they are typed by users.
+    """
+    from app.services.invoice_form_service import display_value
+
+    values = [v for v in (getattr(invoice, "custom_field_values", None) or []) if v.show_on_pdf and v.value]
+    if not values:
+        return ""
+    cells = []
+    for v in values:
+        text = escape(display_value(v.field_type, v.value)).replace(chr(10), "<br/>")
+        cells.append(
+            '<td style="width: 50%; padding: 6px 12px; vertical-align: top; border-top: 1px solid #F1F5F9;">'
+            f'<span class="meta-label">{escape(v.label)}:</span>'
+            f'<div class="meta-value">{text}</div></td>'
+        )
+    if len(cells) % 2:
+        cells.append('<td style="width: 50%; border-top: 1px solid #F1F5F9;"></td>')
+    rows = "".join(f"<tr>{cells[i]}{cells[i + 1]}</tr>" for i in range(0, len(cells), 2))
+    return f"""
+        <div class="buyer-card">
+            <div class="buyer-header">ADDITIONAL DETAILS</div>
+            <table class="buyer-table">{rows}</table>
+        </div>
+"""
+
+
 def generate_invoice_html(invoice: Invoice, business: BusinessSettings) -> str:
     amount_words = amount_to_words_inr(invoice.grand_total)
+    additional_details_html = custom_fields_html(invoice)
     
     # Buyer Details
     shop_name = invoice.customer_name_snapshot or "sri laxmi"
@@ -350,6 +382,7 @@ def generate_invoice_html(invoice: Invoice, business: BusinessSettings) -> str:
             </table>
         </div>
 
+{additional_details_html}
         <!-- LINE ITEMS TABLE -->
         <table class="items-table">
             <thead>
