@@ -2,6 +2,11 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
+## [1.5.1] - 2026-12-06
+
+### Fixed
+- **Upgrading while BB Excel was running failed** with "DeleteFile failed; code 5. Access is denied." on `BB_EXCEL.exe`. BB Excel keeps a background server running after its window closes, and that server kept the program files locked. The installer and uninstaller now stop BB Excel first: they ask the installed version to stop (`BB_EXCEL-cli.exe --stop`), then end any `BB_EXCEL` process still running from the install folder. Copies running from other folders are not touched. Business data in `%LOCALAPPDATA%\BB_EXL` is not affected.
+
 ## [1.5.0] - 2026-12-06
 
 ### Fixed
