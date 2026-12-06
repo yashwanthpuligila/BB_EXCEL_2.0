@@ -27,7 +27,11 @@ async def lifespan(app: FastAPI):
     connected, msg = check_db_connection()
     if connected:
         try:
-            Base.metadata.create_all(bind=engine)
+            # Tables, then columns added since older versions, before anything queries them
+            from app.db.schema_upgrade import prepare_database
+            added = prepare_database(engine)
+            if added:
+                print(f"[INFO] Database upgraded: added {', '.join(added)}")
             db = SessionLocal()
             try:
                 seed_initial_database(db)

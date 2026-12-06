@@ -760,11 +760,12 @@ def ensure_application_database() -> bool:
     and initial seeding for the active database engine (SQLite or PostgreSQL).
     """
     try:
-        from app.db.base import Base
         from app.db.session import engine, SessionLocal
+        from app.db.schema_upgrade import prepare_database
         from app.services.seed_service import seed_initial_database
 
-        Base.metadata.create_all(bind=engine)
+        # Tables, then columns added since older versions (never changes existing rows)
+        prepare_database(engine)
         db = SessionLocal()
         try:
             seed_initial_database(db)

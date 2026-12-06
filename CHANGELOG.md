@@ -2,6 +2,22 @@
 
 All notable changes to BB_EXCEL (Sri Laxmi Gayatri Traders Invoice ERP) are listed here.
 
+## [Unreleased]
+
+### Added
+- **Customers and products are saved from Create Invoice.** Type a new shop name and its details (phone, email, GSTIN, address, state, notes), or a new product with its details (code/SKU, category, unit, GST rate, HSN/SAC, description); they are saved to Customers and Products together with the invoice, in one transaction, so nothing is saved if the invoice is not. Existing customers and products are used as they are and never changed. New product codes are generated (ITM-0001, …) when left empty.
+- **Duplicate protection.** Customers with the same name (ignoring case and punctuation), phone, GSTIN or email, and products with the same name or code, are pointed out while typing and again when saving, with a clear choice: use the existing one or create a separate one.
+- **Simpler start.** The first invoice completes the dashboard's "first customer" and "first product" steps. An administrator whose company details are missing is asked for them once before saving an invoice ("Not now" saves the invoice anyway); they are stored in Settings → Business.
+- Products: GST rate and HSN/SAC can be edited on the Products page. Customers: GSTIN, state, address and notes are shown in customer details.
+
+### Changed
+- The server refuses invoice lines with a quantity of 0 or less or a negative price.
+- Editing a product on the Products page keeps its GST rate (it used to reset it to 0).
+- Invoice GST and totals are calculated exactly as before; a product's GST rate and HSN/SAC are stored with the product.
+
+### Upgrading
+- Two columns (`customers.notes`, `products.hsn_code`) are added to existing SQLite and PostgreSQL databases at start-up; no existing row is changed. An Alembic revision with the same columns is included.
+
 ## [1.6.0] - 2026-12-06
 
 ### Added

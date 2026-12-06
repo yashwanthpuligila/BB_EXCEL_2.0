@@ -14,6 +14,7 @@ class CustomerBase(BaseModel):
     shipping_address: str | None = None
     state: str = "Telangana"
     state_code: str = "36"
+    notes: str | None = None
 
 class CustomerCreate(CustomerBase):
     pass
@@ -29,6 +30,7 @@ class CustomerUpdate(BaseModel):
     shipping_address: str | None = None
     state: str | None = None
     state_code: str | None = None
+    notes: str | None = None
     is_archived: bool | None = None
 
 class CustomerResponse(CustomerBase):
